@@ -52,8 +52,7 @@ class ConfigHolderTest {
   }
 
   // The reader first spins long enough for its loop to be compiled, and only then is the new
-  // release
-  // published. Without volatile on the holder's field the compiled loop can miss it.
+  // release published. Without volatile on the holder's field the compiled loop can miss it.
   @Test
   void compiledReaderLoopSeesLaterRelease() throws InterruptedException {
     ConfigHolder holder = new ConfigHolder(ShopConfig.forVersion(1));

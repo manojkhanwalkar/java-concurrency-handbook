@@ -8,8 +8,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import concurrency.common.Await;
 import concurrency.ex02_interrupt.ReportJob.Outcome;
 import concurrency.ex02_interrupt.ReportJob.Phase;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.io.PrintStream;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -202,6 +206,85 @@ class ReportJobTest {
 
     assertThrows(IllegalStateException.class, job::run);
     assertEquals(Outcome.FAILED, job.outcome());
+    assertFalse(Files.exists(job.partialFile()));
+  }
+
+  // The cancellation is reported on the console, with what happened to the partial file.
+  @Test
+  void cancellationLogSaysThePartialFileWasRemoved() throws Exception {
+    ReportJob job =
+        new ReportJob(
+            folder.resolve("r.txt"),
+            1,
+            LONG,
+            Duration.ZERO,
+            phase -> Thread.currentThread().interrupt());
+
+    String output = printedBy(job);
+
+    assertTrue(output.contains("cancelled: partial file removed"), output);
+  }
+
+  @Test
+  void cancellationLogSaysWhenThePartialFileCouldNotBeRemoved() throws Exception {
+    Path partial = folder.resolve("r.txt.part");
+    ReportJob job =
+        new ReportJob(
+            folder.resolve("r.txt"),
+            1,
+            LONG,
+            Duration.ZERO,
+            phase -> {
+              blockCleanup(partial);
+              Thread.currentThread().interrupt();
+            });
+
+    String output = printedBy(job);
+
+    assertTrue(output.contains("cancelled: partial file could not be removed"), output);
+  }
+
+  // Runs the job and returns what it printed. Clears the interrupt flag that run() restores.
+  private static String printedBy(ReportJob job) {
+    PrintStream original = System.out;
+    ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+    System.setOut(new PrintStream(bytes, true, StandardCharsets.UTF_8));
+    try {
+      job.run();
+    } finally {
+      System.setOut(original);
+      Thread.interrupted();
+    }
+    return bytes.toString(StandardCharsets.UTF_8);
+  }
+
+  // The job logs "written" after the last chunk is computed, so an interrupt sent at that line is
+  // too late to stop it.
+  @Test
+  void interruptAfterTheLastChunkStillCompletesTheReport() throws Exception {
+    Path report = folder.resolve("r.txt");
+    ReportJob job = new ReportJob(report, 1, Duration.ZERO, Duration.ZERO, phase -> {});
+    PrintStream original = System.out;
+    System.setOut(
+        new PrintStream(OutputStream.nullOutputStream()) {
+          @Override
+          public void println(String line) {
+            if (line.contains("chunk 1 of 1 written")) {
+              Thread.currentThread().interrupt();
+            }
+          }
+        });
+    boolean flag;
+    try {
+      job.generate();
+    } finally {
+      System.setOut(original);
+      // interrupted() also clears the flag, so that it does not leak into the next test.
+      flag = Thread.interrupted();
+    }
+
+    assertTrue(flag, "the interrupt request was lost");
+    assertTrue(Files.exists(report));
     assertFalse(Files.exists(job.partialFile()));
   }
 
