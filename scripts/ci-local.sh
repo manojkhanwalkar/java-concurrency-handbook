@@ -27,9 +27,10 @@ python3 -B -m unittest discover -q -s scripts/tests
 # shellcheck source=/dev/null
 source scripts/jdk25.sh
 # clean: CI starts without target/, and old coverage data or classes must not count here.
-if [[ $units == all ]]; then
+if [[ $units == all || $units == "all labs" ]]; then
   ./mvnw -q clean verify
   scripts/check-coverage-reports.sh
+  [[ $units == all ]] || scripts/test-example.sh labs
 else
   # Style gates: Spotless, Checkstyle and Error Prone on all code, no tests.
   ./mvnw -q clean verify -DskipTests -Djacoco.skip=true

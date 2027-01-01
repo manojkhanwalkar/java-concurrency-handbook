@@ -3,14 +3,19 @@
 
 A change inside one example affects that example (and any that names its package). A change to a
 common class affects the common tests plus the examples that mention it, directly or through another
-common class. Documentation affects nothing. Anything not recognised runs everything.
+common class. Documentation affects nothing. Anything not recognised runs everything, and so does a
+change to an example that shared (root package) code names. Only names written in the source are
+seen, so a root-package test such as RunAll's must use stand-in demos, not find the real ones.
+
+The labs modules are one unit of their own, "labs": a labs source changed, a labs source names an
+affected class or example, or a full selection where the root pom or a labs file changed.
 
 Usage:
   select_tests.py [--base REF] [--worktree] [--all] [--root DIR] [--format args|github|json] [FILE ...]
 
 With no FILE, the changed files are `git diff REF...HEAD` (default REF: origin/main). --worktree
 also counts uncommitted and untracked files. Format args prints "all", "none" or the units for
-scripts/test-example.sh; format github prints the lines for $GITHUB_OUTPUT.
+scripts/test-example.sh ("all labs" when both are needed); format github prints the lines for $GITHUB_OUTPUT.
 """
 import argparse
 import json
@@ -23,6 +28,7 @@ from pathlib import Path
 SOURCE = re.compile(r"[^/]+/src/(?:main|test)/java/concurrency/(.+\.java)$")
 EXAMPLE = re.compile(r"(ex(\d\d)_[a-z0-9_]+)/")
 LABS = re.compile(r"labs-[^/]+/src/")
+LABS_UNIT = {"name": "labs", "arg": "labs"}
 IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 PACKAGE_USE = re.compile(r"concurrency\.(ex\d\d_[a-z0-9_]+)")
 # Files that cannot change what the Maven build does. Other workflows never run in PR CI.
@@ -48,6 +54,8 @@ def examples(root):
     found = {}
     for p in sources(root, "ex*"):
         m = EXAMPLE.match(p.name + "/")
+        if p.relative_to(root).parts[0].startswith("labs-"):
+            continue
         if p.is_dir() and m and any(p.rglob("*.java")):
             found[m.group(1)] = m.group(2)
     return found
@@ -76,14 +84,24 @@ def affected_common(changed, root):
         affected |= more
 
 
-def everything(reason):
-    return {"full": True, "units": [], "reason": reason}
+def everything(reason, labs=False):
+    return {"full": True, "units": [LABS_UNIT] if labs else [], "reason": reason}
 
 
 def select(files, root):
+    files = [f for f in files if f]
+    sel = select_units(files, root)
+    # The full build has no labs profile, so a change that can break the labs adds their own unit.
+    if sel["full"] and any(root.glob("labs-*/pom.xml")) and any(
+            f == "pom.xml" or (f.startswith("labs-") and not is_docs(f)) for f in files):
+        sel["units"] = [LABS_UNIT]
+    return sel
+
+
+def select_units(files, root):
     found = examples(root)
     changed, common, run_common, labs = set(), set(), False, False
-    for f in filter(None, files):
+    for f in files:
         if is_docs(f):
             continue
         if f != CI_WORKFLOW and f.startswith(NO_BUILD):
@@ -105,10 +123,13 @@ def select(files, root):
             common.add(Path(rest).stem)
         else:
             return everything(f"shared source changed: {f}")
+    hit, shared = set(), words(sources(root, "*.java"))
+    in_labs = words(root.glob("labs-*/src/**/*.java"))
     if common:
         hit = affected_common(common - {"package-info"}, root)
-        if words(sources(root, "*.java")) & hit:
-            return everything("a changed common class is used by shared code")
+        if shared & hit:
+            return everything("a changed common class is used by shared code",
+                              labs or bool(in_labs & hit))
         changed |= {ex for ex in found if words(sources(root, f"{ex}/**/*.java")) & hit}
     # Examples should not import each other; if one does, test it with the one it uses.
     uses = {ex: set(PACKAGE_USE.findall(text(sources(root, f"{ex}/**/*.java")))) - {ex}
@@ -118,10 +139,13 @@ def select(files, root):
         if not more:
             break
         changed |= more
+    labs = labs or bool(in_labs & (hit | changed))
+    if shared & changed:
+        return everything("a changed example is named by shared code", labs)
     units = [{"name": "common", "arg": "common"}] if run_common else []
     units += [{"name": ex, "arg": found[ex]} for ex in sorted(changed)]
     if labs:
-        units.append({"name": "labs", "arg": "labs"})
+        units.append(LABS_UNIT)
     return {"full": False, "units": units, "reason": "selected by changed files"}
 
 
@@ -141,7 +165,7 @@ def changed_files(root, base, worktree):
 def render(sel, fmt):
     if fmt == "args":
         if sel["full"]:
-            return "all"
+            return " ".join(["all"] + [u["arg"] for u in sel["units"]])
         return " ".join(u["arg"] for u in sel["units"]) or "none"
     if fmt == "github":
         return "\n".join([

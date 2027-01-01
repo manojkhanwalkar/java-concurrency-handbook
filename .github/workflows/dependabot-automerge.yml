@@ -86,8 +86,19 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           PR_URL: ${{ github.event.pull_request.html_url }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          MERGE: ${{ steps.merge.outcome }}
         run: |
           set -euo pipefail
+          # The merge step also fails when the head has moved. The newer push has its own run, and
+          # this old one must not turn its auto-merge off. A head that cannot be read counts as ours.
+          if [ "$MERGE" = failure ]; then
+            head=$(gh pr view "$PR_URL" --json headRefOid -q .headRefOid) || head=''
+            if [ -n "$head" ] && [ "$head" != "$HEAD_SHA" ]; then
+              echo "::notice::The head moved to $head: its own run decides"
+              exit 0
+            fi
+          fi
           # An earlier push may have been safe and turned auto-merge on: GitHub keeps it on. Turning
           # it off fails when it is not on, so a failure counts only if the PR still has it.
           off=true

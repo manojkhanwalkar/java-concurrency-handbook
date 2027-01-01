@@ -1,10 +1,14 @@
 """Tests for select_tests.py and nightly_gate.py: python3 -m unittest discover scripts/tests"""
+import contextlib
+import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -98,6 +102,56 @@ class SelectTest(Fixture):
     def test_labs(self):
         self.assertEqual("labs", self.args("labs-jmh/src/main/java/concurrency/ex49_x/B.java"))
 
+    def test_example_named_by_shared_code_runs_everything(self):
+        for kind, name in (("main", "RunAll"), ("test", "RunAllTest")):
+            with self.subTest(kind):
+                path = self.root / f"examples/src/{kind}/java/concurrency/{name}.java"
+                before = path.read_text() if path.exists() else None
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("import concurrency.ex01_threads.Demo;")
+                try:
+                    self.assertEqual("all", self.args(
+                        "examples/src/main/java/concurrency/ex01_threads/Demo.java"))
+                    self.assertEqual("all", self.args(
+                        "examples/src/main/java/concurrency/common/Log.java"))
+                finally:
+                    path.write_text(before) if before else path.unlink()
+
+    def test_labs_module_is_one_unit(self):
+        pom = self.root / "labs-jmh/pom.xml"
+        source = self.root / "labs-jmh/src/main/java/concurrency/ex49_labs/Bench.java"
+        source.parent.mkdir(parents=True)
+        pom.write_text("")
+        source.write_text("class Bench { Log log; }")
+        self.addCleanup(pom.unlink)
+        self.addCleanup(source.unlink)
+        self.assertEqual("common 01 02 23 labs",
+                         self.args("examples/src/main/java/concurrency/common/Log.java"))
+        self.assertEqual("common", self.args("examples/src/main/java/concurrency/common/Unused.java"))
+        for name in ("pom.xml", "labs-jmh/pom.xml"):
+            with self.subTest(name):
+                self.assertEqual("all labs", self.args(name))
+        self.assertEqual("all labs", self.args(
+            "examples/src/main/java/concurrency/RunAll.java",
+            "labs-jmh/src/main/java/concurrency/ex49_labs/Bench.java"))
+        self.assertEqual("all", self.args("mvnw"))
+        source.write_text("class Bench { Shared s; }")
+        self.assertEqual("all labs",
+                         self.args("examples/src/main/java/concurrency/common/Shared.java"))
+
+    def github(self, *argv):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            select_tests.main(["--root", str(self.root), "--format", "github", *argv])
+        return dict(s.split("=", 1) for s in out.getvalue().splitlines())
+
+    def test_github_output_for_full_empty_and_all(self):
+        empty = {"full": "false", "has_units": "false", "matrix": '{"include": []}'}
+        full = {"full": "true", "has_units": "false", "matrix": '{"include": []}'}
+        self.assertEqual(empty, self.github("README.md"))
+        self.assertEqual(full, self.github("pom.xml"))
+        self.assertEqual(full, self.github("--all", "README.md"))
+
     def test_github_output(self):
         sel = select_tests.select(
             ["examples/src/main/java/concurrency/ex01_threads/Demo.java"], self.root)
@@ -135,6 +189,8 @@ class NightlyGateTest(unittest.TestCase):
     def decide(self, changed="", jobs="success", event="schedule", runs=((7, "success"),)):
         def sh(args):
             if args[0] == "git":
+                self.assertEqual(
+                    ["git", "diff", "--no-renames", "-z", "--name-only", "abcdef012", "HEAD"], args)
                 return changed
             if args[2].endswith("jobs?per_page=100"):
                 return json.dumps({"jobs": [{"name": "Nightly result", "conclusion": jobs}]})
@@ -158,11 +214,103 @@ class NightlyGateTest(unittest.TestCase):
         self.assertTrue(self.decide(runs=((7, "failure"),)))
         self.assertTrue(self.decide(runs=((9, "success"),)))
 
+    def test_main_writes_the_decision(self):
+        for run in (True, False):
+            with self.subTest(run), tempfile.TemporaryDirectory() as tmp:
+                output, summary = Path(tmp, "out"), Path(tmp, "summary")
+                env = {"GITHUB_OUTPUT": str(output), "GITHUB_STEP_SUMMARY": str(summary)}
+                with mock.patch.dict(os.environ, env), \
+                        mock.patch.object(nightly_gate, "decide", return_value=(run, "why")), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    nightly_gate.main(["--workflow", "n.yml", "--marker", "m"])
+                self.assertEqual(f"run={str(run).lower()}\n", output.read_text())
+                self.assertIn("why", summary.read_text())
+
     def test_lookup_error_runs(self):
         def broken(args):
             raise subprocess.CalledProcessError(1, args)
 
         self.assertTrue(nightly_gate.decide("schedule", "o/r", "n.yml", "m", "9", broken)[0])
+
+
+def step_script(workflow, step):
+    """The shell of one named workflow step, so that the tests run what CI runs."""
+    path = Path(__file__).resolve().parents[2] / ".github/workflows" / workflow
+    after = path.read_text().split(f"- name: {step}\n", 1)[1].split("run: |\n", 1)[1]
+    lines = []
+    for line in after.splitlines():
+        if line and not line.startswith(" " * 10):
+            break
+        lines.append(line[10:])
+    return "\n".join(lines)
+
+
+def bash(script, env):
+    return subprocess.run(["bash", "-e", "-c", script], env={"PATH": os.environ["PATH"], **env},
+                          capture_output=True, text=True, timeout=30)
+
+
+class RequiredCheckTest(unittest.TestCase):
+    SCRIPT = step_script("ci.yml", "Check results")
+
+    def passes(self, selection, style="skipped", test="skipped", verify="skipped",
+               event="pull_request", plan="success", scripts="success"):
+        full, has_units = selection.split(",")
+        env = {"FULL": full, "HAS_UNITS": has_units, "PLAN": plan, "SCRIPTS": scripts,
+               "STYLE": style, "TEST": test, "VERIFY": verify, "GITHUB_EVENT_NAME": event}
+        return bash(self.SCRIPT, env).returncode == 0
+
+    def test_passes_when_everything_asked_for_ran(self):
+        self.assertTrue(self.passes("false,false"))
+        self.assertTrue(self.passes("false,true", style="success", test="success"))
+        self.assertTrue(self.passes("true,false", verify="success"))
+        self.assertTrue(self.passes("true,true", test="success", verify="success"))
+        self.assertTrue(self.passes("true,false", verify="success", event="push"))
+
+    def test_fails_when_a_needed_job_was_skipped(self):
+        self.assertFalse(self.passes("true,false"))
+        self.assertFalse(self.passes("true,true", verify="success"))
+        self.assertFalse(self.passes("true,true", test="success"))
+        self.assertFalse(self.passes("false,true", style="success"))
+        self.assertFalse(self.passes("false,true", test="success"))
+
+    def test_fails_without_a_selection_or_a_full_run_on_main(self):
+        self.assertFalse(self.passes(","))
+        self.assertFalse(self.passes("false,false", event="push"))
+        self.assertFalse(self.passes("false,true", style="success", test="success",
+                                     event="workflow_dispatch"))
+
+    def test_fails_on_a_failed_plan_script_or_job(self):
+        self.assertFalse(self.passes("false,false", plan="skipped"))
+        self.assertFalse(self.passes("false,false", scripts="failure"))
+        for result in ("failure", "cancelled"):
+            self.assertFalse(self.passes("false,false", style=result))
+
+
+class AutoMergeLabelTest(unittest.TestCase):
+    SCRIPT = step_script("dependabot-automerge.yml", "Label for a full review")
+
+    def calls(self, merge, head):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp, "log")
+            fake = ('gh() { echo "$*" >> "$LOG"; '
+                    'case "$*" in *headRefOid*) echo "$HEAD_NOW" ;; esac; }\n')
+            done = bash(fake + self.SCRIPT, {"LOG": str(log), "HEAD_NOW": head, "HEAD_SHA": "aaa",
+                                             "MERGE": merge, "PR_URL": "url"})
+            self.assertEqual(0, done.returncode, done.stderr)
+            return log.read_text()
+
+    def test_moved_head_is_left_to_its_own_run(self):
+        calls = self.calls("failure", "bbb")
+        self.assertNotIn("--disable-auto", calls)
+        self.assertNotIn("--add-label", calls)
+
+    def test_failed_merge_of_this_head_or_unsafe_update_is_labelled(self):
+        for merge, head in (("failure", "aaa"), ("failure", ""), ("skipped", "bbb")):
+            with self.subTest(merge=merge, head=head):
+                calls = self.calls(merge, head)
+                self.assertIn("--disable-auto", calls)
+                self.assertIn("--add-label needs-full-review", calls)
 
 
 if __name__ == "__main__":

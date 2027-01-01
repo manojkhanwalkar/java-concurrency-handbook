@@ -75,11 +75,12 @@ jobs:
       - name: Format, style and Error Prone
         run: ./mvnw -q verify -DskipTests -Djacoco.skip=true
 
-  # One parallel job per selected unit: an example, the shared code or the labs.
+  # One parallel job per selected unit: an example, the shared code or the labs. A full selection has
+  # a unit only for the labs, which the full job does not build.
   test:
     name: Test ${{ matrix.name }}
     needs: plan
-    if: needs.plan.outputs.full == 'false' && needs.plan.outputs.has_units == 'true'
+    if: needs.plan.outputs.has_units == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -142,8 +143,9 @@ jobs:
           path: "*/target/surefire-reports/"
           retention-days: 7
 
-  # The required status check for this workflow: the plan and script jobs must succeed; the others may
-  # be skipped when the plan did not need them.
+  # The required status check for this workflow. The plan and script jobs must succeed, and so must
+  # every job the plan asked for: a skipped one counts only when the plan did not need it. Anything
+  # but a pull request must have run the full job. scripts/tests runs the shell step below.
   # Dependency review and both CodeQL `Analyze (...)` checks are separate workflows: require them too.
   build:
     name: Build & test
@@ -154,9 +156,28 @@ jobs:
     steps:
       - name: Check results
         env:
-          REQUIRED: ${{ needs.plan.result }} ${{ needs.scripts.result }}
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          FULL: ${{ needs.plan.outputs.full }}
+          HAS_UNITS: ${{ needs.plan.outputs.has_units }}
+          PLAN: ${{ needs.plan.result }}
+          SCRIPTS: ${{ needs.scripts.result }}
+          STYLE: ${{ needs.style.result }}
+          TEST: ${{ needs.test.result }}
+          VERIFY: ${{ needs.full.result }}
         run: |
-          echo "$RESULTS"
-          test "$REQUIRED" = "success success"
-          ! grep -qE 'failure|cancelled' <<<"$RESULTS"
+          fail() { echo "::error::$1"; exit 1; }
+          results="plan=$PLAN scripts=$SCRIPTS style=$STYLE test=$TEST verify=$VERIFY"
+          echo "full=$FULL has_units=$HAS_UNITS $results"
+          [ "$PLAN $SCRIPTS" = "success success" ] || fail "the plan or script job did not succeed"
+          case "$results" in *failure*|*cancelled*) fail "a job failed or was cancelled" ;; esac
+          [ "$GITHUB_EVENT_NAME" = pull_request ] || [ "$FULL" = true ] ||
+            fail "only a pull request may test less than everything"
+          case "$FULL $HAS_UNITS" in
+            "true false") needed="$VERIFY" ;;
+            "true true") needed="$VERIFY $TEST" ;;
+            "false true") needed="$STYLE $TEST" ;;
+            "false false") needed="" ;;
+            *) fail "the plan gave no selection" ;;
+          esac
+          for result in $needed; do
+            [ "$result" = success ] || fail "a job the plan asked for did not run"
+          done
