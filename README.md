@@ -4,7 +4,7 @@ Small, independently runnable Java 25 examples that teach when and how to use th
 
 The examples are being built from [SPEC.md](SPEC.md) (examples 1 to 25) and
 [SPEC-VOLUME-2.md](SPEC-VOLUME-2.md) (examples 26 to 50). So far the project holds the build, the
-shared code in `concurrency.common` and examples 1 to 3.
+shared code in `concurrency.common` and examples 1 to 6.
 
 ## Which tool for which job
 
@@ -40,9 +40,9 @@ The order is a learning path. Each example gets a guide in `docs/`, named after 
 | 1 | Starting and joining threads | `ex01_threads` | `Thread`, `Thread.Builder` | Intro | Built: [guide](docs/ex01_threads.md) |
 | 2 | Interruption and cancellation | `ex02_interrupt` | `interrupt`, `InterruptedException` | Intro | Built: [guide](docs/ex02_interrupt.md) |
 | 3 | Visibility and `volatile` | `ex03_volatile` | `volatile`, immutable records | Core | Built: [guide](docs/ex03_volatile.md) |
-| 4 | Race conditions and `synchronized` | `ex04_synchronized` | `synchronized` | Intro | Not built yet |
-| 5 | Wait and notify | `ex05_waitnotify` | `wait`, `notifyAll` | Core | Not built yet |
-| 6 | Park and unpark | `ex06_park` | `LockSupport` | Advanced | Not built yet |
+| 4 | Race conditions and `synchronized` | `ex04_synchronized` | `synchronized` | Intro | Built: [guide](docs/ex04_synchronized.md) |
+| 5 | Wait and notify | `ex05_waitnotify` | `wait`, `notifyAll` | Core | Built: [guide](docs/ex05_waitnotify.md) |
+| 6 | Park and unpark | `ex06_park` | `LockSupport` | Advanced | Built: [guide](docs/ex06_park.md) |
 | 7 | Explicit locks and conditions | `ex07_reentrantlock` | `ReentrantLock`, `Condition` | Core | Not built yet |
 | 8 | Read-write and optimistic locks | `ex08_readwrite` | `ReentrantReadWriteLock`, `StampedLock` | Core | Not built yet |
 | 9 | Atomics and adders | `ex09_atomics` | `AtomicInteger`, `AtomicReference`, `LongAdder` | Core | Not built yet |
@@ -81,8 +81,8 @@ splitting the command:
 java --enable-preview -cp "preview/target/classes;examples/target/classes" concurrency.ex23_structured.Demo
 ```
 
-Examples 1 to 3 are built: run one with `java -cp examples/target/classes concurrency.ex01_threads.Demo`
-(or `ex02_interrupt`, `ex03_volatile`). The other example commands above work once the example they name
+Examples 1 to 6 are built: run one with `java -cp examples/target/classes concurrency.ex01_threads.Demo`
+(or `ex02_interrupt` and so on). The other example commands above work once the example they name
 is built, and `RunAll` once it is written.
 
 ## Working on the project
