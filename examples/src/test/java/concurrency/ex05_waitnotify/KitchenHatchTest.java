@@ -1,0 +1,228 @@
+package concurrency.ex05_waitnotify;
+
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import concurrency.common.Await;
+import concurrency.common.Together;
+import java.lang.management.ManagementFactory;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+
+@Timeout(60)
+class KitchenHatchTest {
+
+  private static final Duration LIMIT = Duration.ofSeconds(10);
+
+  /** A thread running one call on the hatch, with whatever it threw. */
+  private static final class Worker {
+    final AtomicReference<Throwable> failure = new AtomicReference<>();
+    final Thread thread;
+
+    interface Call {
+      void run() throws Exception;
+    }
+
+    Worker(Call call) {
+      thread =
+          Thread.ofPlatform()
+              .daemon()
+              .unstarted(() -> {
+                try {
+                  call.run();
+                } catch (Throwable t) {
+                  failure.set(t);
+                }
+              });
+      thread.start();
+    }
+
+    void awaitWaiting() throws InterruptedException {
+      Await.until(() -> thread.getState() == Thread.State.WAITING, LIMIT);
+    }
+
+    // True once the thread has ended, or has woken and gone back to waiting.
+    boolean endedOrWaitedAgain() {
+      var info = ManagementFactory.getThreadMXBean().getThreadInfo(thread.threadId());
+      return info == null || info.getWaitedCount() >= 2;
+    }
+
+    void finish() throws InterruptedException {
+      assertTrue(thread.join(LIMIT), "thread still running");
+    }
+  }
+
+  @Test
+  void fourCooksAndFourWaitersMove80000PlatesWithTheRightTotal() {
+    KitchenHatch<Integer> hatch = new KitchenHatch<>(4);
+    AtomicLong total = new AtomicLong();
+    AtomicInteger taken = new AtomicInteger();
+
+    assertDoesNotThrow(() ->
+        Together.run(
+            8,
+            index -> {
+              for (int i = 0; i < 20_000; i++) {
+                if (index < 4) {
+                  hatch.put(index * 20_000 + i);
+                } else {
+                  total.addAndGet(hatch.take());
+                  taken.incrementAndGet();
+                }
+              }
+            }));
+
+    assertEquals(80_000, taken.get());
+    assertEquals(79_999L * 80_000 / 2, total.get());
+    assertEquals(0, hatch.size());
+  }
+
+  @Test
+  void platesComeOutInTheOrderTheyWentIn() throws InterruptedException {
+    KitchenHatch<String> hatch = new KitchenHatch<>(3);
+    hatch.put("soup");
+    hatch.put("fish");
+    hatch.put("cake");
+
+    assertEquals("soup", hatch.take());
+    assertEquals("fish", hatch.take());
+    assertEquals("cake", hatch.take());
+  }
+
+  // Both cooks are woken by one take. Only one finds room; the other must check again and wait.
+  @Test
+  void onePlaceFreedWakesBothCooksAndOnlyOnePuts() throws InterruptedException {
+    KitchenHatch<String> hatch = new KitchenHatch<>(2);
+    hatch.put("one");
+    hatch.put("two");
+    List<Worker> cooks = new ArrayList<>();
+    cooks.add(new Worker(() -> hatch.put("three")));
+    cooks.add(new Worker(() -> hatch.put("four")));
+    try {
+      for (Worker cook : cooks) {
+        cook.awaitWaiting();
+      }
+
+      hatch.take();
+      Await.until(() -> cooks.stream().allMatch(Worker::endedOrWaitedAgain), LIMIT);
+
+      assertEquals(2, hatch.size(), "the hatch holds more than its capacity");
+      assertEquals(1, cooks.stream().filter(c -> c.thread.isAlive()).count());
+      hatch.take();
+      for (Worker cook : cooks) {
+        cook.finish();
+      }
+    } finally {
+      cooks.forEach(c -> c.thread.interrupt());
+    }
+  }
+
+  // Both waiters are woken by one put. Only one finds a plate; the other must check again and wait.
+  @Test
+  void onePlatePutWakesBothWaitersAndOnlyOneTakes() throws InterruptedException {
+    KitchenHatch<String> hatch = new KitchenHatch<>(2);
+    List<Worker> waiters = new ArrayList<>();
+    waiters.add(new Worker(hatch::take));
+    waiters.add(new Worker(hatch::take));
+    try {
+      for (Worker waiter : waiters) {
+        waiter.awaitWaiting();
+      }
+
+      hatch.put("soup");
+      Await.until(() -> waiters.stream().allMatch(Worker::endedOrWaitedAgain), LIMIT);
+
+      for (Worker waiter : waiters) {
+        assertEquals(null, waiter.failure.get());
+      }
+      assertEquals(1, waiters.stream().filter(w -> w.thread.isAlive()).count());
+      hatch.put("fish");
+      for (Worker waiter : waiters) {
+        waiter.finish();
+      }
+    } finally {
+      waiters.forEach(w -> w.thread.interrupt());
+    }
+  }
+
+  @Test
+  void interruptedWaiterLeavesCleanly() throws InterruptedException {
+    KitchenHatch<String> hatch = new KitchenHatch<>(1);
+    AtomicReference<Boolean> flagAfter = new AtomicReference<>();
+    Worker waiter =
+        new Worker(() -> {
+          try {
+            hatch.take();
+          } finally {
+            flagAfter.set(Thread.currentThread().isInterrupted());
+          }
+        });
+    waiter.awaitWaiting();
+
+    waiter.thread.interrupt();
+    waiter.finish();
+
+    assertInstanceOf(InterruptedException.class, waiter.failure.get());
+    assertEquals(false, flagAfter.get(), "the flag is clear after InterruptedException");
+    // The lock was given back and the hatch still works.
+    hatch.put("soup");
+    assertEquals("soup", hatch.take());
+  }
+
+  @Test
+  void interruptedCookLeavesWithoutAddingThePlate() throws InterruptedException {
+    KitchenHatch<String> hatch = new KitchenHatch<>(1);
+    hatch.put("soup");
+    Worker cook = new Worker(() -> hatch.put("fish"));
+    cook.awaitWaiting();
+
+    cook.thread.interrupt();
+    cook.finish();
+
+    assertInstanceOf(InterruptedException.class, cook.failure.get());
+    assertEquals(1, hatch.size());
+    assertEquals("soup", hatch.take());
+    assertEquals(0, hatch.size());
+  }
+
+  @Test
+  void sizeWaitsForTheLock() throws InterruptedException {
+    KitchenHatch<String> hatch = new KitchenHatch<>(1);
+    Worker reader;
+    Thread.State state;
+    synchronized (hatch) {
+      reader = new Worker(hatch::size);
+      Worker started = reader;
+      Await.until(
+          () -> started.thread.getState() == Thread.State.BLOCKED || !started.thread.isAlive(),
+          LIMIT);
+      state = reader.thread.getState();
+    }
+    reader.finish();
+
+    assertEquals(Thread.State.BLOCKED, state);
+  }
+
+  // The guide's "wait without the lock" mistake.
+  @Test
+  void waitWithoutTheLockThrows() {
+    Object hatch = new Object();
+
+    assertThrows(IllegalMonitorStateException.class, hatch::wait);
+  }
+
+  @Test
+  void rejectsNoRoomAndNoPlate() {
+    assertThrows(IllegalArgumentException.class, () -> new KitchenHatch<String>(0));
+    assertThrows(NullPointerException.class, () -> new KitchenHatch<String>(1).put(null));
+  }
+}
