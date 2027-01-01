@@ -275,12 +275,14 @@ class KitchenHatchTest {
     assertEquals(Thread.State.BLOCKED, state);
   }
 
-  // The guide's "wait without the lock" mistake.
+  // The guide's "wait without the lock" mistake; notify() and notifyAll() need the lock too.
   @Test
-  void waitWithoutTheLockThrows() {
+  void waitAndNotifyWithoutTheLockThrow() {
     Object hatch = new Object();
 
     assertThrows(IllegalMonitorStateException.class, hatch::wait);
+    assertThrows(IllegalMonitorStateException.class, hatch::notify);
+    assertThrows(IllegalMonitorStateException.class, hatch::notifyAll);
   }
 
   @Test

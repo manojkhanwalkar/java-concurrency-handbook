@@ -3,11 +3,14 @@ package concurrency.ex04_synchronized;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import concurrency.common.Together;
+import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
@@ -123,6 +126,53 @@ class SafeTicketOfficeTest {
         () -> assertEquals(333, groups.get()),
         () -> assertEquals(999, office.sold()),
         () -> assertEquals(1, office.remaining()));
+  }
+
+  @Test
+  void interruptingThreadThatWaitsForTheLockDoesNotEndTheWait() throws InterruptedException {
+    SafeTicketOffice office = new SafeTicketOffice(5);
+    Thread seller;
+    Thread.State state;
+    synchronized (office) {
+      seller = Pause.start(office::sell);
+      Pause.settle(seller);
+      seller.interrupt();
+      // join() with a short limit: it must run out, as the seller cannot leave the lock's door.
+      assertFalse(seller.join(Duration.ofMillis(100)));
+      state = seller.getState();
+    }
+    Pause.finish(seller);
+
+    assertEquals(Thread.State.BLOCKED, state);
+    assertEquals(4, office.remaining());
+  }
+
+  @Test
+  void lockIsReleasedWhenSaleThrows() throws InterruptedException {
+    AtomicBoolean fail = new AtomicBoolean(true);
+    SafeTicketOffice office =
+        new SafeTicketOffice(
+            5,
+            () -> {
+              if (fail.getAndSet(false)) {
+                throw new IllegalStateException("till broke");
+              }
+            });
+
+    assertThrows(IllegalStateException.class, office::sell);
+    // Another thread gets in, which it could not if the lock were still held.
+    Pause.finish(Pause.start(office::sell));
+    assertEquals(4, office.remaining());
+  }
+
+  // The guide's "do not lock on these" mistake: code that never met shares the same object.
+  @Test
+  void equalLiteralsAndSmallBoxedNumbersAreOneObject() {
+    String first = "till";
+    String second = "ti" + "ll";
+
+    assertSame(first, second);
+    assertSame(Integer.valueOf(7), Integer.valueOf(7));
   }
 
   @Test

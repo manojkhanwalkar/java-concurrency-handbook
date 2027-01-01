@@ -52,6 +52,15 @@ public final class Demo {
         });
 
     Log.line("replay: 1 ticket in stock, " + handedOut.get() + " handed out");
+    // The picture of what just happened; time runs downwards.
+    System.out.println(
+        """
+        till 0                  till 1                  tickets left
+        reads 1, passes check                           1
+                                reads 1, passes check   1
+        writes 0, sells                                 0
+                                writes 0, sells         0   (one ticket, two buyers)
+        """);
     check.that("the unlocked office sold its last ticket twice", handedOut.get() == 2);
   }
 
