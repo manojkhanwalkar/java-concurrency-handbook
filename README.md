@@ -3,8 +3,8 @@
 Small, independently runnable Java 25 examples that teach when and how to use the JDK's concurrency tools.
 
 The examples are being built from [SPEC.md](SPEC.md) (examples 1 to 25) and
-[SPEC-VOLUME-2.md](SPEC-VOLUME-2.md) (examples 26 to 50). So far the project holds the build and the
-shared code in `concurrency.common`; no example is built yet.
+[SPEC-VOLUME-2.md](SPEC-VOLUME-2.md) (examples 26 to 50). So far the project holds the build, the
+shared code in `concurrency.common` and examples 1 to 3.
 
 ## Which tool for which job
 
@@ -37,9 +37,9 @@ The order is a learning path. Each example gets a guide in `docs/`, named after 
 
 | # | Example | Package | Main tools | Level | Status |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Starting and joining threads | `ex01_threads` | `Thread`, `Thread.Builder` | Intro | Not built yet |
-| 2 | Interruption and cancellation | `ex02_interrupt` | `interrupt`, `InterruptedException` | Intro | Not built yet |
-| 3 | Visibility and `volatile` | `ex03_volatile` | `volatile`, immutable records | Core | Not built yet |
+| 1 | Starting and joining threads | `ex01_threads` | `Thread`, `Thread.Builder` | Intro | Built: [guide](docs/ex01_threads.md) |
+| 2 | Interruption and cancellation | `ex02_interrupt` | `interrupt`, `InterruptedException` | Intro | Built: [guide](docs/ex02_interrupt.md) |
+| 3 | Visibility and `volatile` | `ex03_volatile` | `volatile`, immutable records | Core | Built: [guide](docs/ex03_volatile.md) |
 | 4 | Race conditions and `synchronized` | `ex04_synchronized` | `synchronized` | Intro | Not built yet |
 | 5 | Wait and notify | `ex05_waitnotify` | `wait`, `notifyAll` | Core | Not built yet |
 | 6 | Park and unpark | `ex06_park` | `LockSupport` | Advanced | Not built yet |
@@ -81,8 +81,9 @@ splitting the command:
 java --enable-preview -cp "preview/target/classes;examples/target/classes" concurrency.ex23_structured.Demo
 ```
 
-No example is built yet, so only `./mvnw -q verify` works for now. Each other command works once the
-example it names is built (`RunAll` once the demos exist).
+Examples 1 to 3 are built: run one with `java -cp examples/target/classes concurrency.ex01_threads.Demo`
+(or `ex02_interrupt`, `ex03_volatile`). The other example commands above work once the example they name
+is built, and `RunAll` once it is written.
 
 ## Working on the project
 
