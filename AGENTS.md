@@ -27,7 +27,7 @@ java-concurrency-handbook/
 Volume 2 adds the modules `volume2`, `labs-jcstress` and `labs-jmh` and two more examples in `preview`; see its "Project changes".
 
 ## Build and test
-A JDK 25 is required. Check `"$JAVA_HOME/bin/java" -version` before you build: a path named `java-25` may point to another version. With only a newer JDK, `--release 25` builds the modules that use no preview features (`examples`, `volume2`), but their tests run on the newer JVM, and the `preview` module cannot be built locally. CI on Temurin 25 is then the authority for `preview`; say in the PR what was not run locally.
+A JDK 25 is required (CI uses Temurin 25); the `preview` module builds with no other version. `scripts/test-example.sh` and `scripts/ci-local.sh` keep `JAVA_HOME` if it is a JDK 25, else take one from `$HOME/.jdks`, else stop (`scripts/jdk25.sh`). When you call `./mvnw` yourself, set `JAVA_HOME` and check `"$JAVA_HOME/bin/java" -version` first: a path named `java-25` may point to another version.
 
 - Never weaken a test, or add a sleep, to make a test pass. An intermittent failure is a real bug: find the cause.
 - For the JDK 25 preview APIs, if your knowledge differs from the compiler, trust the compiler (a JDK 25 one).

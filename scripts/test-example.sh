@@ -8,6 +8,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 arg="${1:?usage: test-example.sh <NN|common>}"
+# shellcheck source=/dev/null
+source scripts/jdk25.sh
 
 if [[ $arg == common ]]; then
   module=examples package=concurrency.common

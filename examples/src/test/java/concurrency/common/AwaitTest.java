@@ -2,6 +2,7 @@ package concurrency.common;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -31,10 +32,14 @@ class AwaitTest {
 
   @Test
   void failsWithClearMessageAfterTheTimeout() {
+    long start = System.nanoTime();
+
     AssertionError error =
         assertThrows(AssertionError.class, () -> Await.until(() -> false, Duration.ofMillis(20)));
 
     assertEquals("condition still false after 20 ms", error.getMessage());
+    // Only the order of magnitude: a slow machine may overshoot, but not by a hundred times.
+    assertTrue(System.nanoTime() - start < Duration.ofSeconds(2).toNanos());
   }
 
   @Test

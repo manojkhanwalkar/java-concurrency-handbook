@@ -81,7 +81,8 @@ splitting the command:
 java --enable-preview -cp "preview/target/classes;examples/target/classes" concurrency.ex23_structured.Demo
 ```
 
-The last three commands work once the examples they name are built.
+No example is built yet, so only `./mvnw -q verify` works for now. Each other command works once the
+example it names is built (`RunAll` once the demos exist).
 
 ## Working on the project
 

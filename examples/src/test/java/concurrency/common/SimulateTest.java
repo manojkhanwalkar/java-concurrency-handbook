@@ -1,5 +1,6 @@
 package concurrency.common;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -62,6 +63,12 @@ class SimulateTest {
 
     assertTrue(worker.join(Duration.ofSeconds(5)));
     assertTrue(stopped.get());
+  }
+
+  @Test
+  void zeroTimeIsAccepted() {
+    assertDoesNotThrow(() -> Simulate.io(0));
+    assertDoesNotThrow(() -> Simulate.cpu(0));
   }
 
   @Test

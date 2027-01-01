@@ -13,19 +13,22 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicIntegerArray;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 @Timeout(20)
 class TogetherTest {
 
-  private static final Duration SHORT = Duration.ofMillis(200);
+  // Long enough for the threads to reach their task on a stalled machine.
+  private static final Duration ARRIVAL_TIMEOUT = Duration.ofSeconds(2);
 
   @Test
   void runsEveryIndexOnceWithAllThreadsAliveAtTheSameTime() throws Exception {
@@ -69,6 +72,63 @@ class TogetherTest {
         });
 
     assertTrue(fewestSeen.get() >= threads, "a task ran early: " + fewestSeen.get());
+  }
+
+  @Test
+  void releasesNoTaskUntilTheLastThreadArrives() throws Exception {
+    CountDownLatch taskStarted = new CountDownLatch(1);
+    AtomicBoolean early = new AtomicBoolean();
+    // Thread 1 is held back before it arrives, and watches for a task that starts without it.
+    ThreadFactory factory =
+        holdingBack(1, () -> early.set(await(taskStarted, Duration.ofMillis(300))), Thread::new);
+
+    Together.run(2, Duration.ofSeconds(5), factory, index -> taskStarted.countDown());
+
+    assertFalse(early.get(), "a task ran before the last thread arrived");
+  }
+
+  @Test
+  void opensNoGateWhenThreadNeverArrives() {
+    CountDownLatch never = new CountDownLatch(1);
+    CountDownLatch taskStarted = new CountDownLatch(1);
+    AtomicBoolean ran = new AtomicBoolean();
+    // Thread 0 never arrives. It is also the first to be interrupted, and holds the caller there
+    // for
+    // a moment, so that thread 1 would have time to run its task if the gate had been opened.
+    ThreadFactory factory =
+        holdingBack(
+            0,
+            () -> await(never, Duration.ofSeconds(10)),
+            body ->
+                new Thread(body) {
+                  @Override
+                  public void interrupt() {
+                    ran.set(await(taskStarted, Duration.ofMillis(300)));
+                    super.interrupt();
+                  }
+                });
+
+    assertThrows(
+        TimeoutException.class,
+        () -> Together.run(2, Duration.ofMillis(500), factory, index -> taskStarted.countDown()));
+
+    assertFalse(ran.get(), "a task ran although one thread never arrived");
+  }
+
+  @Test
+  void usesOneDeadlineForArrivingAndWorking() {
+    CountDownLatch never = new CountDownLatch(1);
+    // Arriving takes 1.5 s of the 2 s, so the work has only 0.5 s left.
+    ThreadFactory factory =
+        holdingBack(0, () -> await(never, Duration.ofMillis(1500)), Thread::new);
+    long start = System.nanoTime();
+
+    assertThrows(
+        TimeoutException.class,
+        () -> Together.run(1, Duration.ofSeconds(2), factory, index -> never.await()));
+
+    // A second full timeout for the work would take 3.5 s.
+    assertTrue(System.nanoTime() - start < Duration.ofSeconds(3).toNanos());
   }
 
   @Test
@@ -143,7 +203,7 @@ class TogetherTest {
         () ->
             Together.run(
                 3,
-                SHORT,
+                ARRIVAL_TIMEOUT,
                 index -> {
                   workers.add(Thread.currentThread());
                   never.await();
@@ -167,7 +227,7 @@ class TogetherTest {
             () ->
                 Together.run(
                     2,
-                    SHORT,
+                    ARRIVAL_TIMEOUT,
                     index -> {
                       if (index == 0) {
                         throw new IOException("cause");
@@ -190,7 +250,7 @@ class TogetherTest {
           () ->
               Together.run(
                   1,
-                  SHORT,
+                  ARRIVAL_TIMEOUT,
                   index -> {
                     stubborn.set(Thread.currentThread());
                     while (!release.get()) {
@@ -228,7 +288,7 @@ class TogetherTest {
           () ->
               Together.run(
                   1,
-                  SHORT,
+                  ARRIVAL_TIMEOUT,
                   index -> {
                     while (!Thread.currentThread().isInterrupted()) {
                       Thread.onSpinWait();
@@ -248,5 +308,34 @@ class TogetherTest {
   @Test
   void needsAtLeastOneThread() {
     assertThrows(IllegalArgumentException.class, () -> Together.run(0, index -> {}));
+  }
+
+  // Makes daemon threads; thread number `held` (from 0) runs `before` before it does its work.
+  private static ThreadFactory holdingBack(
+      int held, Runnable before, Function<Runnable, Thread> newThread) {
+    AtomicInteger made = new AtomicInteger();
+    return body -> {
+      boolean hold = made.getAndIncrement() == held;
+      Thread thread =
+          newThread.apply(
+              hold
+                  ? () -> {
+                    before.run();
+                    body.run();
+                  }
+                  : body);
+      thread.setDaemon(true);
+      return thread;
+    };
+  }
+
+  // True if the latch opened in time. An interrupt ends the wait and stays requested.
+  private static boolean await(CountDownLatch latch, Duration limit) {
+    try {
+      return latch.await(limit.toNanos(), TimeUnit.NANOSECONDS);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return false;
+    }
   }
 }

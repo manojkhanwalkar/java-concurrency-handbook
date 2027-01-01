@@ -1,11 +1,14 @@
-# Build and test on every push to main and every pull request. scripts/ci-local.sh runs the same
-# commands. Actions are pinned to commit SHAs (tag in the comment); Dependabot keeps them current.
+# Build and test on every push to main, every pull request and once a night. The nightly run is there
+# because a merge made with GITHUB_TOKEN (Dependabot auto-merge) starts no push workflow.
+# scripts/ci-local.sh runs the same commands. Actions are pinned to commit SHAs (tag in the comment); Dependabot keeps them current.
 name: CI
 
 on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "43 3 * * *"
   workflow_dispatch:
 
 permissions:

@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
@@ -51,6 +52,13 @@ public final class Together {
    * @throws IllegalArgumentException if {@code threads} is less than 1
    */
   public static void run(int threads, Duration timeout, Task task) throws Exception {
+    // Daemon: a worker that ignores interruption must not stop the program from exiting.
+    run(threads, timeout, Thread.ofPlatform().name("together-", 0).daemon().factory(), task);
+  }
+
+  // The tests pass their own factory, to hold one worker back before it arrives.
+  static void run(int threads, Duration timeout, ThreadFactory factory, Task task)
+      throws Exception {
     if (threads < 1) {
       throw new IllegalArgumentException("threads must be at least 1: " + threads);
     }
@@ -83,15 +91,19 @@ public final class Together {
                 done.countDown();
               }
             };
-        // Daemon: a worker that ignores interruption must not stop the program from exiting.
-        workers.add(Thread.ofPlatform().name("together-" + index).daemon().start(body));
+        Thread worker = factory.newThread(body);
+        worker.start();
+        workers.add(worker);
       }
 
       long deadline = System.nanoTime() + timeout.toNanos();
       // Wait until every worker is at, or about to reach, the gate.
       boolean allReady = ready.await(timeout.toNanos(), TimeUnit.NANOSECONDS);
-      // Open the gate: all waiting workers are released by this one call.
-      start.countDown();
+      // Open the gate: all waiting workers are released by this one call. If some never arrived it
+      // stays shut, and stop() interrupts the waiting ones.
+      if (allReady) {
+        start.countDown();
+      }
       // Wait for the work, but only for what is left of the time.
       boolean finished = allReady && done.await(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
 

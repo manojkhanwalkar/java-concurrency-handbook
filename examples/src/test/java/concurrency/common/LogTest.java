@@ -50,6 +50,16 @@ class LogTest {
     assertTrue(millis(second) < Duration.ofMinutes(10).toMillis(), second);
   }
 
+  @Test
+  void leavesTheInterruptFlagSet() throws Exception {
+    Thread.currentThread().interrupt();
+
+    Capture.of(() -> Log.line("hello"));
+
+    // interrupted() reads and clears the flag, so later tests are not affected.
+    assertTrue(Thread.interrupted());
+  }
+
   private static long millis(String line) {
     return Long.parseLong(line.strip().split(" ", 2)[0]);
   }
