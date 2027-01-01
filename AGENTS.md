@@ -3,7 +3,7 @@
 50 independent Java 25 examples that teach when and how to use the JDK's concurrency tools. `SPEC.md` specifies examples 1-25, `SPEC-VOLUME-2.md` examples 26-50. Volume 2 is built after Volume 1 is complete and passing.
 
 ## Read only your part
-Never load a whole spec. Run `grep -n '^#' SPEC.md SPEC-VOLUME-2.md`, then read by line range your example's section and these shared sections of `SPEC.md`: "Scope and rules for the coding agent", "Project setup", "Comments and guides", "Common code". For examples 26 and up, also read "Scope, and how this builds on Volume 1" and "Project changes" in `SPEC-VOLUME-2.md`. Don't load other examples' specs or code, or `target/`.
+Never load a whole spec. Run `grep -n '^#' SPEC.md SPEC-VOLUME-2.md`, then read by line range your example's section and these shared sections of `SPEC.md`: "Scope and rules for the coding agent", "Project setup", "Comments and guides", "Common code", and "Each example is done when" (under "Build order and acceptance"). For examples 26 and up, also read "Scope, and how this builds on Volume 1", "Project changes" and "Each example is done when" in `SPEC-VOLUME-2.md`. Always read the introduction under your example's "Part" heading, if it has one: in Volume 2 some hold binding guide rules. Don't load other examples' specs or code, or `target/`.
 
 ## Planned layout (`SPEC.md` "Project setup")
 Not all of it exists yet. A two-module Maven project with no runtime dependencies; JUnit 5 is the only test dependency.
@@ -27,9 +27,12 @@ java-concurrency-handbook/
 Volume 2 adds the modules `volume2`, `labs-jcstress` and `labs-jmh` and two more examples in `preview`; see its "Project changes".
 
 ## Build and test
-Use JDK 25: `JAVA_HOME=/usr/lib/jvm/java-25` (the machine's default may be newer).
+A JDK 25 is required. Check `"$JAVA_HOME/bin/java" -version` before you build: a path named `java-25` may point to another version. With only a newer JDK, `--release 25` builds the modules that use no preview features (`examples`, `volume2`), but their tests run on the newer JVM, and the `preview` module cannot be built locally. CI on Temurin 25 is then the authority for `preview`; say in the PR what was not run locally.
 
-Test one example with `scripts/test-example.sh <NN>`, and the shared code with `scripts/test-example.sh common`. The script arrives with the skeleton PR. So do `scripts/ci-local.sh`, `scripts/pr-facts.sh` and `scripts/wait-ci.sh`, which the agent files and rules here call.
+- Never weaken a test, or add a sleep, to make a test pass. An intermittent failure is a real bug: find the cause.
+- For the JDK 25 preview APIs, if your knowledge differs from the compiler, trust the compiler (a JDK 25 one).
+
+Test one example with `scripts/test-example.sh <NN>`, and the shared code with `scripts/test-example.sh common`. The script arrives with the skeleton PR. So do `scripts/ci-local.sh`, `scripts/pr-facts.sh` and `scripts/wait-ci.sh`, which the agent files and rules here call. The project has several modules, so `pr-facts.sh` must count tests under every `*/src/test/java`, not only a root `src/test/java`.
 
 ## Pull requests
 One PR per batch of examples, squash-merged. Record every departure from a spec in `DEVIATIONS.md` with a reason. If a spec looks wrong, stop and report it.

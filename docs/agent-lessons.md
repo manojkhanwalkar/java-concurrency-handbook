@@ -14,7 +14,7 @@ Add a line each time an independent review finds a new class of defect in this p
 
 ## Bug classes reviewers keep finding in agent and LLM code
 
-From a dozen independent reviews. Put the list in the builder's brief as "avoid these" and in the reviewer's as "hunt for these"; a reviewer reproduces each finding with a failing test before fixing it.
+From a dozen independent reviews. The builder and the reviewer read this list from this file, so no brief repeats it: the builder avoids these and the reviewer hunts for them, proving each finding in a scratch copy. The fixer adds the failing test with the fix.
 
 1. **Fail-open parsing.** A marker matched loosely lets bad output through (`NEED_DOCS.`, `**NEED_DOCS**`, a refusal matched with `startsWith`). Match a label only at the start of a line, and make anything unreadable take the cautious path.
 2. **Substring on the whole reply.** Deciding with `indexOf("FINAL:")` anywhere in a reply is wrong when the text says "before my FINAL: answer". The first line that starts with a label decides.
