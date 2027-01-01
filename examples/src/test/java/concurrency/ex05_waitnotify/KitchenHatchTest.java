@@ -154,6 +154,68 @@ class KitchenHatchTest {
     }
   }
 
+  // Cooks and a waiter wait on the same lock at once. With notify() instead of notifyAll() in
+  // put(), HotSpot has woken the other cook, who goes back to sleep, and the waiter sleeps for
+  // ever.
+  // Which thread notify() wakes is not promised, so only the passing side of this test is certain.
+  @Test
+  void putWakesWaiterEvenWhileCooksWaitToo() throws InterruptedException {
+    KitchenHatch<String> hatch = new KitchenHatch<>(1);
+    hatch.put("x");
+    List<Worker> staff = new ArrayList<>();
+    staff.add(new Worker(() -> hatch.put("y")));
+    staff.add(new Worker(() -> hatch.put("z")));
+    try {
+      for (Worker cook : staff) {
+        cook.awaitWaiting();
+      }
+      // Holding the lock across both calls lets this waiter go to sleep before any woken cook runs.
+      staff.add(
+          new Worker(() -> {
+            synchronized (hatch) {
+              hatch.take();
+              hatch.take();
+            }
+          }));
+
+      for (Worker worker : staff) {
+        worker.finish();
+      }
+      assertEquals(1, hatch.size());
+    } finally {
+      staff.forEach(w -> w.thread.interrupt());
+    }
+  }
+
+  // The mirror image: waiters and a cook wait together, and take() has to wake the cook.
+  @Test
+  void takeWakesCookEvenWhileWaitersWaitToo() throws InterruptedException {
+    KitchenHatch<String> hatch = new KitchenHatch<>(1);
+    List<Worker> staff = new ArrayList<>();
+    staff.add(new Worker(hatch::take));
+    staff.add(new Worker(hatch::take));
+    try {
+      for (Worker waiter : staff) {
+        waiter.awaitWaiting();
+      }
+      // The second put finds the hatch full and waits before any woken waiter can run.
+      staff.add(
+          new Worker(() -> {
+            synchronized (hatch) {
+              hatch.put("soup");
+              hatch.put("fish");
+            }
+          }));
+
+      for (Worker worker : staff) {
+        worker.finish();
+      }
+      assertEquals(0, hatch.size());
+    } finally {
+      staff.forEach(w -> w.thread.interrupt());
+    }
+  }
+
   @Test
   void interruptedWaiterLeavesCleanly() throws InterruptedException {
     KitchenHatch<String> hatch = new KitchenHatch<>(1);
