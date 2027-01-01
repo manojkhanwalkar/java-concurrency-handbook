@@ -1,0 +1,100 @@
+# Auto-merge green Dependabot minor and patch groups. GitHub merges the PR only after the
+# repository's required status checks pass, so auto-merge is turned on only when the base branch
+# reports all four of `Build & test`, `Dependency review`, `Analyze (actions)` and
+# `Analyze (java-kotlin)` as required (branch protection, rulesets or both). A check that is not
+# required holds nothing back, and with none required `gh pr merge --auto` may merge at once, before
+# CI ends. The repository setting "Allow auto-merge" must be on as well. A PR that updates any
+# dependency by a major version, whose update types cannot be read, whose base branch does not
+# require those checks, or that anyone but Dependabot pushed to or reopened, gets the label
+# `needs-full-review`, loses an auto-merge that an earlier push turned on, and is left for the full
+# review of the user's rule 8 and the merge of rule 14. The workflow creates the label
+# (`pull-requests: write` covers that), so a repository needs no setup for it.
+#
+# Safety: this runs on pull_request (the documented Dependabot auto-merge pattern; a
+# pull_request_target version ended in startup_failure runs), never checks out or runs the pull
+# request's code, and only acts on pull requests that Dependabot opened. Only an event whose actor is
+# Dependabot can turn auto-merge on; any other actor's event turns it off.
+# Actions are pinned to full commit SHAs; keep them current through Dependabot for Actions.
+# Template: ~/.claude/skills/templates/dependabot-automerge.yml
+name: Dependabot auto-merge
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  automerge:
+    name: Auto-merge minor and patch groups
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read the update types
+        id: meta
+        if: github.actor == 'dependabot[bot]'
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Decide
+        id: decide
+        env:
+          ACTOR: ${{ github.actor }}
+          UPDATES: ${{ steps.meta.outputs.updated-dependencies-json }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+        run: |
+          set -euo pipefail
+          safe=false
+          if [ "$ACTOR" = 'dependabot[bot]' ] && [ -n "$UPDATES" ] &&
+              jq -e 'length > 0 and all(.[]; .updateType == "version-update:semver-minor" or .updateType == "version-update:semver-patch")' <<<"$UPDATES" >/dev/null; then
+            # Classic branch protection and rulesets apply together. A read that fails adds nothing.
+            classic=$(gh api "repos/$GH_REPO/branches/$BASE" --jq '.protection.required_status_checks |
+              select(.enforcement_level != "off") | .contexts[]?') || classic=''
+            rules=$(gh api "repos/$GH_REPO/rules/branches/$BASE" --jq '.[] |
+              select(.type == "required_status_checks") | .parameters.required_status_checks[].context') || rules=''
+            required=$(printf '%s\n%s\n' "$classic" "$rules")
+            safe=true
+            for check in 'Build & test' 'Dependency review' 'Analyze (actions)' 'Analyze (java-kotlin)'; do
+              if ! grep -qxF "$check" <<<"$required"; then
+                safe=false
+                echo "::warning::$BASE does not require '$check': auto-merge stays off"
+              fi
+            done
+          fi
+          echo "safe=$safe" >> "$GITHUB_OUTPUT"
+
+      - name: Enable auto-merge (squash)
+        if: steps.decide.outputs.safe == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        # Only for the head this run judged, so a re-run of an old run cannot cover a later push.
+        run: gh pr merge --auto --squash --match-head-commit "$HEAD_SHA" "$PR_URL"
+
+      - name: Label for a full review
+        # Also when an earlier step failed: no answer means not safe.
+        if: always() && steps.decide.outputs.safe != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: |
+          set -euo pipefail
+          # An earlier push may have been safe and turned auto-merge on: GitHub keeps it on. Turning
+          # it off fails when it is not on, so a failure counts only if the PR still has it.
+          off=true
+          gh pr merge --disable-auto "$PR_URL" ||
+            off=$(gh pr view "$PR_URL" --json autoMergeRequest -q '.autoMergeRequest == null') || off=unknown
+          gh label create needs-full-review --force --color D93F0B --description "Not auto-merged: needs a full review"
+          gh pr edit "$PR_URL" --add-label needs-full-review
+          if [ "$off" != true ]; then
+            echo "::error::Auto-merge may still be on for $PR_URL: turn it off by hand"
+            exit 1
+          fi
