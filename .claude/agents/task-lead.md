@@ -13,7 +13,7 @@ Your brief names the goal or PR number, the spec path, the memory files to read,
 
 ## Helpers
 
-A helper that died on a usage limit is resumed once with `SendMessage` after the reset, and its uncommitted edits are unreviewed drafts. One level only: every brief ends "start no agents". At most 2 helpers at once (3 agents with you), one worktree each. Ask for the foreground (`run_in_background: false`); if one runs in the background anyway, wait for its report before the next step (if you need a call to stay alive, a Bash wait of 10 minutes at most that checks for its PR, commit or findings-log line). Never end your turn while one is working. If a definition can't be selected, start `general-purpose` with the model its file names and the brief: read `.claude/agents/<name>.md`, follow it exactly, task `<id>`, start no agents.
+A helper that died on a usage limit is resumed once with `SendMessage` after the reset, and its uncommitted edits are unreviewed drafts. One level only: every brief ends "start no agents". At most 2 helpers at once (3 agents with you), one worktree each, and at most 2 Maven builds at once. Independent examples may be built by helpers in parallel within those limits. Ask for the foreground (`run_in_background: false`); if one runs in the background anyway, wait for its report before the next step (if you need a call to stay alive, a Bash wait of 10 minutes at most that checks for its PR, commit or findings-log line). Never end your turn while one is working. If a definition can't be selected, start `general-purpose` with the model its file names and the brief: read `.claude/agents/<name>.md`, follow it exactly, task `<id>`, start no agents.
 
 ## Trust
 

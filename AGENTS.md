@@ -15,7 +15,9 @@ java-concurrency-handbook/
   README.md                     which tool for which job, index of examples, how to run
   SPEC.md                       the Volume 1 spec
   docs/                         one guide per example, ex01_threads.md ... ex25_quotes.md
-  .github/workflows/ci.yml      build and test on every push and pull request
+  .github/workflows/ci.yml      build, and the tests a change affects (everything on main)
+  .github/workflows/nightly.yml full build on x86-64 and ARM
+  scripts/                      test selection, local gates and their tests
   examples/                     module with 24 examples and the shared code
     src/main/java/concurrency/common/
     src/main/java/concurrency/ex01_threads/  ...  ex25_quotes/
@@ -32,7 +34,15 @@ A JDK 25 is required (CI uses Temurin 25); the `preview` module builds with no o
 - Never weaken a test, or add a sleep, to make a test pass. An intermittent failure is a real bug: find the cause.
 - For the JDK 25 preview APIs, if your knowledge differs from the compiler, trust the compiler (a JDK 25 one).
 
-Test one example with `scripts/test-example.sh <NN>`, and the shared code with `scripts/test-example.sh common`. `scripts/ci-local.sh` runs what CI runs; `scripts/pr-facts.sh` and `scripts/wait-ci.sh` are called by the agent files and rules here. The project has several modules, so `pr-facts.sh` counts tests under every `*/src/test/java`.
+`scripts/test-example.sh`, `scripts/ci-local.sh`, `scripts/pr-facts.sh` and `scripts/wait-ci.sh` are called by the agent files and rules here. The project has several modules, so `pr-facts.sh` counts tests under every `*/src/test/java`.
+
+## Testing: run only what changed
+Examples are independent, so builders, fixers and reviewers never run the whole suite.
+- Iterate with `scripts/test-example.sh <NN>`, and `scripts/test-example.sh common` when the shared code changes. Each checks 95% line coverage for that package only.
+- Gate before a push: `scripts/ci-local.sh`, which runs what the pull request's CI will run (style gates on all code, tests for the units `scripts/select_tests.py` picks from the diff). `scripts/ci-local.sh 12 common` names the units; `scripts/ci-local.sh all` is the full build, for a change to the build itself.
+- "Its tests pass 20 times in a row" covers only the changed examples (and `common` if it changed): `scripts/test-example.sh <NN> 20`.
+- CI selects the same way on a pull request: docs only runs no tests; an example runs that example; a common class runs `common` plus the examples that use it; the pom, the wrapper, `.mvn`, `ci.yml`, the selector or anything it does not recognise runs everything, as does a change to an example that root-package code names (so `RunAll`'s tests use stand-in demos, not the real ones). Labs changes, and a root pom change once the labs exist, also run the `labs` unit. `main` and manual runs always run everything, and `nightly.yml` does too on x86-64 and ARM when code has changed. This workflow's one required check is `Build & test`.
+- Independent examples may be built in parallel: at most 3 agents and 2 Maven builds at once, one worktree each.
 
 ## Pull requests
 One PR per batch of examples, squash-merged. Record every departure from a spec in `DEVIATIONS.md` with a reason. If a spec looks wrong, stop and report it.

@@ -5,7 +5,7 @@
 # required holds nothing back, and with none required `gh pr merge --auto` may merge at once, before
 # CI ends. The repository setting "Allow auto-merge" must be on as well. A PR that updates any
 # dependency by a major version, whose update types cannot be read, whose base branch does not
-# require those checks, or that anyone but Dependabot pushed to or reopened, gets the label
+# require those checks, on which auto-merge cannot be turned on, or that anyone but Dependabot pushed to or reopened, gets the label
 # `needs-full-review`, loses an auto-merge that an earlier push turned on, and is left for the full
 # review of the user's rule 8 and the merge of rule 14. The workflow creates the label
 # (`pull-requests: write` covers that), so a repository needs no setup for it.
@@ -70,6 +70,7 @@ jobs:
           echo "safe=$safe" >> "$GITHUB_OUTPUT"
 
       - name: Enable auto-merge (squash)
+        id: merge
         if: steps.decide.outputs.safe == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -79,14 +80,25 @@ jobs:
         run: gh pr merge --auto --squash --match-head-commit "$HEAD_SHA" "$PR_URL"
 
       - name: Label for a full review
-        # Also when an earlier step failed: no answer means not safe.
-        if: always() && steps.decide.outputs.safe != 'true'
+        # Also when an earlier step failed: no answer, or auto-merge not turned on, means not safe.
+        if: always() && (steps.decide.outputs.safe != 'true' || steps.merge.outcome == 'failure')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           PR_URL: ${{ github.event.pull_request.html_url }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          MERGE: ${{ steps.merge.outcome }}
         run: |
           set -euo pipefail
+          # The merge step also fails when the head has moved. The newer push has its own run, and
+          # this old one must not turn its auto-merge off. A head that cannot be read counts as ours.
+          if [ "$MERGE" = failure ]; then
+            head=$(gh pr view "$PR_URL" --json headRefOid -q .headRefOid) || head=''
+            if [ -n "$head" ] && [ "$head" != "$HEAD_SHA" ]; then
+              echo "::notice::The head moved to $head: its own run decides"
+              exit 0
+            fi
+          fi
           # An earlier push may have been safe and turned auto-merge on: GitHub keeps it on. Turning
           # it off fails when it is not on, so a failure counts only if the PR still has it.
           off=true
