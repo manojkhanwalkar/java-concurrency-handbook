@@ -1,5 +1,6 @@
 package concurrency.ex02_interrupt;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -276,7 +277,7 @@ class ReportJobTest {
         });
     boolean flag;
     try {
-      job.generate();
+      assertDoesNotThrow(job::generate, "a late interrupt stopped the job");
     } finally {
       System.setOut(original);
       // interrupted() also clears the flag, so that it does not leak into the next test.
