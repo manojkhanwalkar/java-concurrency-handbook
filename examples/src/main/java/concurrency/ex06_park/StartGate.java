@@ -29,7 +29,7 @@ public final class StartGate {
     this(() -> {});
   }
 
-  // Lets a test act between the last check of the flag and the park.
+  /** Creates a closed gate that runs {@code beforePark} just before each park; for tests. */
   StartGate(Runnable beforePark) {
     this.beforePark = beforePark;
   }
@@ -75,7 +75,7 @@ public final class StartGate {
     }
   }
 
-  // Lets tests and the demo see how many runners are registered.
+  /** Returns how many threads are registered at the gate, without blocking; for tests and demo. */
   int waiting() {
     return waiters.size();
   }

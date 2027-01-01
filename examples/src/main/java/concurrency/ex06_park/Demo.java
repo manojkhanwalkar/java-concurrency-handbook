@@ -29,14 +29,14 @@ public final class Demo {
     check.finish();
   }
 
-  // Apart from main, so that a test can run the demo without a path to System.exit.
+  /** Runs the three scenarios. Apart from main, so a test can run it without System.exit. */
   static void run(Check check) throws InterruptedException {
     permit(check);
     interruptedPark(check);
     startingLine(check);
   }
 
-  // Unpark comes first here: the wake-up is sent while nobody is asleep.
+  /** Sends the wake-up while nobody is asleep, and shows that at most one permit is stored. */
   private static void permit(Check check) throws InterruptedException {
     Permits.Parks once = Permits.afterUnparks(1, LIMIT);
     Log.line("one unpark, then park: waited " + once.first().toMillis() + " ms");
@@ -65,6 +65,10 @@ public final class Demo {
     check.that("park returns without throwing when interrupted", flag);
   }
 
+  /**
+   * Parks runners at a closed gate, withdraws one by interrupting it, opens the gate and sends a
+   * late runner through. Every wait has a limit.
+   */
   private static void startingLine(Check check) throws InterruptedException {
     StartGate gate = new StartGate();
     // Written by the runners, read by the starter. Guarded by: atomic updates.
@@ -107,6 +111,10 @@ public final class Demo {
     }
   }
 
+  /**
+   * Starts a daemon thread that waits at the gate. It counts itself in {@code away} when it gets
+   * through, or sets {@code scratched} if it is interrupted first.
+   */
   private static Thread runner(
       String name, StartGate gate, AtomicInteger away, AtomicBoolean scratched) {
     return Thread.ofPlatform()
