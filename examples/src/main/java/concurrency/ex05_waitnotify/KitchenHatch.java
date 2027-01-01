@@ -65,8 +65,9 @@ public final class KitchenHatch<E> {
     items.addLast(item);
     events.accept("puts " + item + " (" + items.size() + " in hatch), notifies all");
 
-    // There is a plate now. Wake everyone, because cooks and waiters wait on the same lock, and
-    // notify() could wake only another cook. The woken threads run after we leave this method.
+    // There is a plate now. Wake everyone, because cooks and waiters wait on the same lock. With
+    // notify(), a wake-up could go to a cook who cannot use it, while a waiter slept on. The woken
+    // threads run after we leave this method.
     notifyAll();
   }
 
@@ -90,8 +91,8 @@ public final class KitchenHatch<E> {
     E item = items.removeFirst();
     events.accept("takes " + item + " (" + items.size() + " in hatch), notifies all");
 
-    // Space is now free. Wake everyone, because cooks and waiters wait on the same lock, and
-    // notify() could wake only another waiter.
+    // Space is now free. Wake everyone, for the same reason as in put(): the one thread that
+    // notify() picks might be a waiter, while a cook slept on.
     notifyAll();
     return item;
   }

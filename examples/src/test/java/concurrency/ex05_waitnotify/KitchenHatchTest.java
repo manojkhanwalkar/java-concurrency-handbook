@@ -154,12 +154,13 @@ class KitchenHatchTest {
     }
   }
 
-  // Cooks and a waiter wait on the same lock at once. With notify() instead of notifyAll() in
-  // put(), HotSpot has woken the other cook, who goes back to sleep, and the waiter sleeps for
-  // ever.
-  // Which thread notify() wakes is not promised, so only the passing side of this test is certain.
+  // Cooks and a waiter wait on the same lock at once. With notify() instead of notifyAll() in both
+  // put() and take(), HotSpot wakes the other cook, who goes back to sleep, and the waiter sleeps
+  // for
+  // ever. Which thread notify() wakes is not promised, so only the passing side of this test is
+  // certain.
   @Test
-  void putWakesWaiterEvenWhileCooksWaitToo() throws InterruptedException {
+  void sleepingWaiterIsWokenWhileCookStillWaits() throws InterruptedException {
     KitchenHatch<String> hatch = new KitchenHatch<>(1);
     hatch.put("x");
     List<Worker> staff = new ArrayList<>();
@@ -187,9 +188,9 @@ class KitchenHatchTest {
     }
   }
 
-  // The mirror image: waiters and a cook wait together, and take() has to wake the cook.
+  // The mirror image: waiters and a cook wait together, and the cook has to be woken.
   @Test
-  void takeWakesCookEvenWhileWaitersWaitToo() throws InterruptedException {
+  void sleepingCookIsWokenWhileWaiterStillWaits() throws InterruptedException {
     KitchenHatch<String> hatch = new KitchenHatch<>(1);
     List<Worker> staff = new ArrayList<>();
     staff.add(new Worker(hatch::take));
