@@ -47,6 +47,7 @@ public final class Demo {
     // Give it one second, a very long time for a loop that reads the flag.
     boolean noticed = worker.awaitStop(PATIENCE);
     Log.line("plain flag: noticed within 1 second: " + (noticed ? "yes" : "NO"));
+    Log.line("plain flag: this can vary between runs and JVMs; either way the code is wrong");
 
     // Wait out the rest of its lifetime, so that it is gone before the next scenario.
     if (worker.awaitStop(Duration.ofSeconds(5))) {

@@ -59,25 +59,35 @@ Simulate.io(fetch.toMillis());
 The calculation has to check for itself, often, and turns the flag into the same exception:
 
 ```java
-while (System.nanoTime() - start < budget) {
+// do-while: look at the flag at least once, even when there is no time to spend.
+do {
   // Look at the flag often. interrupted() also clears it, as a blocking call would, and we
   // pass the request on by throwing.
   if (Thread.interrupted()) {
     throw new InterruptedException("cancelled while computing");
   }
   total = total * 31 + chunk;
-}
+} while (System.nanoTime() - start < budget);
 ```
 
-The report is written to a `.part` file and renamed when complete. A `finally` block removes the
-partial file however the method ends:
+The report is written to a `.part` file and renamed when complete. If anything goes wrong, a `catch`
+block removes the partial file and throws the same exception again:
 
 ```java
-} finally {
-  // Clean up on every way out, cancellation included. After a success it is already gone.
-  Files.deleteIfExists(partial);
+} catch (Throwable failure) {
+  // Clean up when anything goes wrong, cancellation included. A failed delete is attached to
+  // the first exception, so that it cannot take its place.
+  try {
+    Files.deleteIfExists(partial);
+  } catch (IOException cleanup) {
+    failure.addSuppressed(cleanup);
+  }
+  throw failure;
 }
 ```
+
+A plain `finally` with the delete in it would look simpler. But if the delete threw there, its
+exception would replace the `InterruptedException`, and the request to stop would be lost.
 
 `generate()` lets the exception travel to its caller. `run()` cannot, because `Runnable.run` declares
 no checked exception. So it records the outcome and **restores the flag**, so that the code that owns
@@ -86,7 +96,8 @@ the thread can still see the request:
 ```java
 } catch (InterruptedException e) {
   outcome = Outcome.CANCELLED;
-  Log.line("cancelled: partial file removed");
+  boolean removed = e.getSuppressed().length == 0;
+  Log.line("cancelled: partial file " + (removed ? "removed" : "could not be removed"));
   // FIX: the exception cleared the flag; restore it, so that the request is not lost.
   Thread.currentThread().interrupt();
 }
@@ -169,7 +180,7 @@ What to notice:
 | An empty `catch (InterruptedException e)` | Cancel has no effect; shutdown hangs until the work is done | Let the exception propagate, or restore the flag and stop |
 | A plain boolean flag that a sleeping thread never checks | Cancel takes as long as the sleep | Interrupt the thread; blocking calls respond to that |
 | A long calculation that never looks at the flag | Cancel waits for the calculation to finish | Check `Thread.interrupted()` inside the loop |
-| Cleaning up only after success | Half-written files are left behind | Clean up in `finally` |
+| Cleaning up only after success | Half-written files are left behind | Clean up on failure too, and do not let the cleanup replace the first exception |
 
 ## When to use it, and when not to
 
@@ -183,9 +194,9 @@ application-level signal, such as "finish the current batch and stop".
 
 ## Try it yourself
 
-1. Fix `StubbornJob`: restore the flag in the `catch` block and leave the loop. Which test now fails,
+1. Fix `StubbornJob`: restore the flag in the `catch` block and leave the loop. Which tests now fail,
    and why is that good? *Hint: `break` after `interrupt()`.*
 2. Restore the flag but keep looping. What do the remaining sleeps do? *Hint: look at the
    `sleep` row of the API table.*
-3. Remove the `Thread.interrupted()` check from `ReportJob.compute` and run the tests. Which one
-   fails? *Hint: which phase has nothing that throws?*
+3. Remove the `Thread.interrupted()` check from `ReportJob.compute` and run the tests. Which
+   ones fail? *Hint: which phase has nothing that throws?*

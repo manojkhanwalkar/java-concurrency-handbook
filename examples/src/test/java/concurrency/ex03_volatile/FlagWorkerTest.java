@@ -18,9 +18,14 @@ class FlagWorkerTest {
   // Enough processor time for the JVM to have compiled the worker's loop.
   private static final long WARM_NANOS = Duration.ofMillis(300).toNanos();
 
+  // Also ends when the worker is gone: a dead thread reports no processor time, and on a busy
+  // machine the broken worker can reach its lifetime before it has had enough of it.
   private static void awaitWarm(Thread worker) throws InterruptedException {
     Await.until(
-        () -> ManagementFactory.getThreadMXBean().getThreadCpuTime(worker.threadId()) >= WARM_NANOS,
+        () ->
+            !worker.isAlive()
+                || ManagementFactory.getThreadMXBean().getThreadCpuTime(worker.threadId())
+                    >= WARM_NANOS,
         LIMIT);
   }
 

@@ -123,14 +123,15 @@ Output from one run on Temurin 25.0.5.1, 64-bit x86, 8 cores:
 
 ```text
      0 ms [main] plain flag: starting the worker
-   583 ms [main] plain flag: asking the worker to stop
-  1595 ms [main] plain flag: noticed within 1 second: NO
-  3081 ms [main] plain flag: worker ended by giving up
-  3082 ms [main] volatile flag: starting the worker
-  3586 ms [main] volatile flag: asking the worker to stop
-  3588 ms [main] volatile flag: noticed within 1 second: yes
+   520 ms [main] plain flag: asking the worker to stop
+  1523 ms [main] plain flag: noticed within 1 second: NO
+  1523 ms [main] plain flag: this can vary between runs and JVMs; either way the code is wrong
+  3021 ms [main] plain flag: worker ended by giving up
+  3021 ms [main] volatile flag: starting the worker
+  3522 ms [main] volatile flag: asking the worker to stop
+  3523 ms [main] volatile flag: noticed within 1 second: yes
 PASS  the volatile worker stopped within 1 second
-  3725 ms [checkout] config: checkout now uses ShopConfig[version=100000, maxOrders=1000000, timeoutMillis=10000000]
+  3546 ms [checkout] config: checkout now uses ShopConfig[version=100000, maxOrders=1000000, timeoutMillis=10000000]
 PASS  the reader saw the last release
 PASS  every record the reader saw was consistent
 3 passed, 0 failed

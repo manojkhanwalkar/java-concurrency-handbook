@@ -108,6 +108,34 @@ class BreakfastKitchenTest {
   }
 
   @Test
+  void cookThatThrowsInterruptedIsListedUnderFailures() throws Exception {
+    Cook givesUp =
+        dish -> {
+          if (dish.name().equals("eggs")) {
+            throw new InterruptedException("gave up");
+          }
+        };
+
+    Breakfast breakfast = new BreakfastKitchen(MENU, givesUp, WAIT).makeInParallel();
+
+    assertEquals(List.of("coffee", "toast"), breakfast.ready());
+    assertEquals(Set.of("eggs"), breakfast.failures().keySet());
+  }
+
+  // Each join waits less than the limit, but the two waits add up to more than it.
+  @Test
+  void timeLimitIsSharedByAllTheCooks() {
+    List<Dish> staggered =
+        List.of(
+            new Dish("first", Duration.ofMillis(700)), new Dish("second", Duration.ofMillis(1400)));
+    BreakfastKitchen kitchen = new BreakfastKitchen(staggered, SLEEP, Duration.ofSeconds(1));
+
+    IllegalStateException late = assertThrows(IllegalStateException.class, kitchen::makeInParallel);
+
+    assertTrue(late.getMessage().startsWith("cook-second still working"), late.getMessage());
+  }
+
+  @Test
   void slowCookIsInterruptedAtTheTimeLimit() throws Exception {
     AtomicReference<Thread> cookThread = new AtomicReference<>();
     Cook stuck =
@@ -137,6 +165,7 @@ class BreakfastKitchenTest {
         };
     Thread caller =
         Thread.ofPlatform()
+            .name("interrupted-caller")
             .daemon()
             .start(() -> {
               try {
@@ -172,6 +201,7 @@ class BreakfastKitchenTest {
         };
     Thread caller =
         Thread.ofPlatform()
+            .name("cleanup-caller")
             .daemon()
             .start(() -> {
               try {

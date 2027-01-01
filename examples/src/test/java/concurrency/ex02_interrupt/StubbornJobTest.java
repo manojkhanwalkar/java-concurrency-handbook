@@ -21,6 +21,7 @@ class StubbornJobTest {
     AtomicBoolean flagAfterRun = new AtomicBoolean(true);
     Thread worker =
         Thread.ofPlatform()
+            .name("stubborn")
             .daemon()
             .start(() -> {
               job.run();
@@ -38,7 +39,7 @@ class StubbornJobTest {
   @Test
   void plainFlagDoesNotWakeTheSleeper() throws Exception {
     StubbornJob job = new StubbornJob(3, Duration.ofSeconds(1));
-    Thread worker = Thread.ofPlatform().daemon().start(job);
+    Thread worker = Thread.ofPlatform().name("stubborn-flag").daemon().start(job);
     Await.until(() -> worker.getState() == Thread.State.TIMED_WAITING, WAIT);
 
     job.requestStop();

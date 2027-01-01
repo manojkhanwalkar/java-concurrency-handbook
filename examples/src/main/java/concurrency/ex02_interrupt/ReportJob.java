@@ -16,7 +16,8 @@ import java.util.function.Consumer;
  * <p>The problem: a user cancels a report that is half done. The idea: cancelling means
  * interrupting the thread that does the work, and the job co-operates, both while it sleeps and
  * while it computes, and removes its half-written file. One thread runs the job; any other thread
- * may interrupt it and read {@link #outcome()}. Use each job once. Guide: {@code
+ * may interrupt it and read {@link #outcome()}. Use each job once, and run only one job per report
+ * path at a time, because jobs for the same path share one partial file. Guide: {@code
  * docs/ex02_interrupt.md}.
  */
 public final class ReportJob implements Runnable {
@@ -35,9 +36,12 @@ public final class ReportJob implements Runnable {
     NOT_FINISHED,
     /** The report file is complete. */
     DONE,
-    /** Interrupted; no file is left. */
+    /** Interrupted; the partial file is removed, if the file system allows it. */
     CANCELLED,
-    /** A file operation failed; no file is left. */
+    /**
+     * A file operation failed, or the job threw an unchecked exception; the partial file is
+     * removed, if the file system allows it.
+     */
     FAILED
   }
 
@@ -75,9 +79,11 @@ public final class ReportJob implements Runnable {
   }
 
   /**
-   * Writes the report on the calling thread and returns its path. It blocks for the whole job. If
-   * the thread is interrupted before the last chunk is written, it stops, removes the partial file
-   * and throws.
+   * Writes the report on the calling thread and returns its path. It blocks for the whole job. The
+   * job notices an interrupt while it fetches or computes; it then stops, removes the partial file
+   * and throws. An interrupt that arrives after the last chunk is computed is too late: the report
+   * is completed and the interrupt flag stays set. If the partial file cannot be removed, that
+   * failure is attached to the thrown exception as a suppressed exception.
    *
    * @throws InterruptedException if interrupted; the interrupt flag is then clear
    * @throws IOException if the file cannot be written
@@ -103,9 +109,15 @@ public final class ReportJob implements Runnable {
       // Readers see the report only when it is complete.
       Files.move(partial, report, StandardCopyOption.REPLACE_EXISTING);
       return report;
-    } finally {
-      // Clean up on every way out, cancellation included. After a success it is already gone.
-      Files.deleteIfExists(partial);
+    } catch (Throwable failure) {
+      // Clean up when anything goes wrong, cancellation included. A failed delete is attached to
+      // the first exception, so that it cannot take its place.
+      try {
+        Files.deleteIfExists(partial);
+      } catch (IOException cleanup) {
+        failure.addSuppressed(cleanup);
+      }
+      throw failure;
     }
   }
 
@@ -120,12 +132,17 @@ public final class ReportJob implements Runnable {
       outcome = Outcome.DONE;
     } catch (InterruptedException e) {
       outcome = Outcome.CANCELLED;
-      Log.line("cancelled: partial file removed");
+      boolean removed = e.getSuppressed().length == 0;
+      Log.line("cancelled: partial file " + (removed ? "removed" : "could not be removed"));
       // FIX: the exception cleared the flag; restore it, so that the request is not lost.
       Thread.currentThread().interrupt();
     } catch (IOException e) {
       outcome = Outcome.FAILED;
       Log.line("failed: " + e);
+    } catch (RuntimeException | Error e) {
+      // A bug or a bad argument: record it, and let the thread report the exception.
+      outcome = Outcome.FAILED;
+      throw e;
     }
   }
 
@@ -134,14 +151,15 @@ public final class ReportJob implements Runnable {
     long budget = compute.toNanos();
     long start = System.nanoTime();
     long total = chunk;
-    while (System.nanoTime() - start < budget) {
+    // do-while: look at the flag at least once, even when there is no time to spend.
+    do {
       // Look at the flag often. interrupted() also clears it, as a blocking call would, and we
       // pass the request on by throwing.
       if (Thread.interrupted()) {
         throw new InterruptedException("cancelled while computing");
       }
       total = total * 31 + chunk;
-    }
+    } while (System.nanoTime() - start < budget);
     return total;
   }
 }

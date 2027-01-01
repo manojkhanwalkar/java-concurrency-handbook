@@ -9,6 +9,8 @@ import concurrency.common.Await;
 import concurrency.ex02_interrupt.ReportJob.Outcome;
 import concurrency.ex02_interrupt.ReportJob.Phase;
 import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -70,6 +72,7 @@ class ReportJobTest {
     AtomicBoolean flagAfterRun = new AtomicBoolean();
     Thread worker =
         Thread.ofPlatform()
+            .name("report")
             .daemon()
             .start(() -> {
               job.run();
@@ -96,6 +99,7 @@ class ReportJobTest {
     AtomicReference<String> seen = new AtomicReference<>();
     Thread worker =
         Thread.ofPlatform()
+            .name("generator")
             .daemon()
             .start(() -> {
               Thread.currentThread().interrupt();
@@ -111,6 +115,93 @@ class ReportJobTest {
 
     assertTrue(worker.join(WAIT));
     assertEquals("flag false", seen.get());
+    assertFalse(Files.exists(job.partialFile()));
+  }
+
+  // A folder with a file in it cannot be deleted by deleteIfExists, on any file system.
+  private void blockCleanup(Path partial) {
+    try {
+      Files.delete(partial);
+      Files.createDirectory(partial);
+      Files.createFile(partial.resolve("keep"));
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  @Test
+  void failedCleanupDoesNotReplaceTheInterrupt() {
+    Path partial = folder.resolve("r.txt.part");
+    ReportJob job =
+        new ReportJob(
+            folder.resolve("r.txt"),
+            1,
+            LONG,
+            Duration.ZERO,
+            phase -> {
+              blockCleanup(partial);
+              Thread.currentThread().interrupt();
+            });
+
+    job.run();
+
+    // interrupted() also clears the flag, so that it does not leak into the next test.
+    assertTrue(Thread.interrupted(), "the interrupt request was lost");
+    assertEquals(Outcome.CANCELLED, job.outcome());
+  }
+
+  @Test
+  void failedCleanupIsAttachedToTheException() {
+    Path partial = folder.resolve("r.txt.part");
+    ReportJob job =
+        new ReportJob(
+            folder.resolve("r.txt"),
+            1,
+            LONG,
+            Duration.ZERO,
+            phase -> {
+              blockCleanup(partial);
+              Thread.currentThread().interrupt();
+            });
+
+    InterruptedException thrown = assertThrows(InterruptedException.class, job::generate);
+
+    assertEquals(1, thrown.getSuppressed().length);
+    assertTrue(thrown.getSuppressed()[0] instanceof DirectoryNotEmptyException);
+  }
+
+  @Test
+  void interruptIsNoticedWhenThereIsNothingToCompute() {
+    ReportJob job =
+        new ReportJob(
+            folder.resolve("r.txt"),
+            1,
+            Duration.ZERO,
+            Duration.ZERO,
+            phase -> {
+              if (phase == Phase.COMPUTING) {
+                Thread.currentThread().interrupt();
+              }
+            });
+
+    assertThrows(InterruptedException.class, job::generate);
+    assertFalse(Files.exists(job.partialFile()));
+  }
+
+  @Test
+  void uncheckedExceptionIsRecordedAsFailureAndRethrown() {
+    ReportJob job =
+        new ReportJob(
+            folder.resolve("r.txt"),
+            1,
+            Duration.ZERO,
+            Duration.ZERO,
+            phase -> {
+              throw new IllegalStateException("broken listener");
+            });
+
+    assertThrows(IllegalStateException.class, job::run);
+    assertEquals(Outcome.FAILED, job.outcome());
     assertFalse(Files.exists(job.partialFile()));
   }
 

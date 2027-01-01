@@ -73,6 +73,8 @@ Thread thread =
           try {
             plates[slot] = prepare(dish);
           } catch (InterruptedException e) {
+            // A cook may give up like this on its own, so record it as a failure too.
+            failures.put(dish.name(), e);
             // run() cannot throw this, so put the flag back and end the thread.
             Thread.currentThread().interrupt();
           }
@@ -93,9 +95,10 @@ for (Thread thread : cooks) {
 ```
 
 Only after the joins does the caller read the array. `join` does more than wait: once it returns,
-everything the joined thread wrote is visible to you. On every way out, a `finally` block interrupts
-any cook that is still working, so none is left behind. [Example 2](ex02_interrupt.md) explains
-interruption.
+everything the joined thread wrote is visible to you. On every way out, a `finally` block asks every
+cook that is still working to stop, by interrupting it, and waits up to a second for each. A cook that
+ignores the request keeps running, and keeps the program running too, because it is not a daemon.
+[Example 2](ex02_interrupt.md) explains interruption.
 
 ## Picture it
 
@@ -206,5 +209,6 @@ happens. In most programs, prefer something higher up:
    maximum.*
 2. Move the `joinAll` call inside the `for` loop, so that each thread is joined right after it starts.
    What happens to the time? *Hint: when can the second cook start?*
-3. Remove `.daemon(true)` from the dishwasher and run the demo. What changes at the end? *Hint: who
-   is the JVM waiting for now?*
+3. Remove `.daemon(true)` from the dishwasher, and remove the check "the dishwasher is a daemon"
+   from `Demo`, which would now fail and end the program at once. Run the demo. What changes at the
+   end? *Hint: who is the JVM waiting for now?*

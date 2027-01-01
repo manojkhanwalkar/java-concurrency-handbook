@@ -4,7 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import concurrency.common.Await;
 import concurrency.common.Together;
+import java.lang.management.ManagementFactory;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -46,6 +48,40 @@ class ConfigHolderTest {
       assertTrue(seen.version() >= previous, () -> seen + " is older than version " + previous);
       last = seen.version();
       assertTrue(System.nanoTime() - start < budget, "reader never saw the last release");
+    }
+  }
+
+  // The reader first spins long enough for its loop to be compiled, and only then is the new
+  // release
+  // published. Without volatile on the holder's field the compiled loop can miss it.
+  @Test
+  void compiledReaderLoopSeesLaterRelease() throws InterruptedException {
+    ConfigHolder holder = new ConfigHolder(ShopConfig.forVersion(1));
+    Thread reader =
+        Thread.ofPlatform()
+            .name("spinning-reader")
+            .daemon()
+            .start(() -> spinUntilNewRelease(holder));
+    Await.until(
+        () ->
+            ManagementFactory.getThreadMXBean().getThreadCpuTime(reader.threadId())
+                >= Duration.ofMillis(300).toNanos(),
+        Duration.ofSeconds(15));
+
+    holder.publish(ShopConfig.forVersion(2));
+
+    assertTrue(reader.join(Duration.ofSeconds(5)), "compiled reader never saw the new release");
+  }
+
+  // A stuck reader ends by itself, so that a failure does not leave a core busy.
+  private static void spinUntilNewRelease(ConfigHolder holder) {
+    long start = System.nanoTime();
+    long lifetime = Duration.ofSeconds(30).toNanos();
+    long count = 0;
+    while (holder.current().version() == 1) {
+      if ((++count & 0xFFFFF) == 0 && System.nanoTime() - start >= lifetime) {
+        return;
+      }
     }
   }
 

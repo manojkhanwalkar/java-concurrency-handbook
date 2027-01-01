@@ -78,8 +78,7 @@ public final class InvisibleFlagWorker {
   }
 
   // The worker never blocks and ignores interruption: checking the interrupt flag reads a value
-  // with
-  // volatile rules, which could make the bug disappear.
+  // with volatile rules, which could make the bug disappear.
   private void work() {
     long start = System.nanoTime();
     // A local variable: only this thread can see it, so counting costs almost nothing.

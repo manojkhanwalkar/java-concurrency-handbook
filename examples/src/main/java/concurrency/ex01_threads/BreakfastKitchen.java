@@ -116,6 +116,8 @@ public final class BreakfastKitchen {
                   try {
                     plates[slot] = prepare(dish);
                   } catch (InterruptedException e) {
+                    // A cook may give up like this on its own, so record it as a failure too.
+                    failures.put(dish.name(), e);
                     // run() cannot throw this, so put the flag back and end the thread.
                     Thread.currentThread().interrupt();
                   }
@@ -124,7 +126,9 @@ public final class BreakfastKitchen {
       }
       joinAll(cooks);
     } finally {
-      // On every way out, no cook is left working: interrupting a finished thread does nothing.
+      // On every way out, every cook is asked to stop: interrupting a finished thread does nothing.
+      // A cook that ignores the request is still running after the grace time, and because it is
+      // not a daemon it also keeps the JVM running.
       stop(cooks);
     }
 

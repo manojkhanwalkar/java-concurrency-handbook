@@ -28,6 +28,7 @@ class DemoTest {
     // The plain flag's outcome can vary, so only its report is asserted, not yes or NO.
     assertTrue(output.contains("plain flag: noticed within 1 second: "), output);
     assertTrue(output.contains("plain flag: worker ended by "), output);
+    assertTrue(output.contains("plain flag: this can vary"), output);
     assertTrue(output.contains("volatile flag: noticed within 1 second: yes"), output);
     assertTrue(output.contains("PASS  the reader saw the last release"), output);
     assertTrue(output.contains("PASS  every record the reader saw was consistent"), output);
