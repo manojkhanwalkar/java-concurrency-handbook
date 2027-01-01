@@ -1,0 +1,85 @@
+# The full build and test on x86-64 and ARM. It runs on a schedule, only when code changed since it
+# last passed (a merge made with GITHUB_TOKEN, such as Dependabot auto-merge, starts no push
+# workflow), and by hand, which always runs. Never on a pull request, so it is not a required check.
+# Actions are pinned to commit SHAs (tag in the comment); Dependabot keeps them current.
+name: Nightly
+
+on:
+  schedule:
+    - cron: "43 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    name: Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.gate.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/nightly_gate.py --workflow nightly.yml --marker "Nightly result"
+
+  verify:
+    name: Verify (${{ matrix.os }})
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+      - name: Build, test, coverage gate
+        run: ./mvnw -q verify
+      - name: Every module with sources was measured
+        run: scripts/check-coverage-reports.sh
+      - name: Upload the coverage report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nightly-coverage-${{ matrix.os }}
+          path: "*/target/site/jacoco/"
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nightly-test-reports-${{ matrix.os }}
+          path: "*/target/surefire-reports/"
+          retention-days: 7
+
+  # The job the gate looks for: it succeeds only when both machines passed.
+  result:
+    name: Nightly result
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "the full build passed on both machines"

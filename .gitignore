@@ -4,3 +4,4 @@ target/
 *.class
 *.jfr
 threads.json
+__pycache__/

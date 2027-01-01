@@ -89,9 +89,13 @@ example it names is built (`RunAll` once the demos exist).
 ```bash
 scripts/test-example.sh common   # one package's tests and its 95% line coverage
 scripts/test-example.sh 12       # the same for example 12
-scripts/ci-local.sh              # what CI runs
+scripts/ci-local.sh              # what a pull request's CI runs: only what your diff affects
+scripts/ci-local.sh all          # everything, as on main
 ./mvnw spotless:apply            # Google Java Style formatting
 ```
+
+A pull request tests only the examples it affects; `main` and a nightly run on x86-64 and ARM test
+everything.
 
 Departures from the specs are listed in [DEVIATIONS.md](DEVIATIONS.md).
 
