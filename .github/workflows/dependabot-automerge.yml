@@ -5,7 +5,7 @@
 # required holds nothing back, and with none required `gh pr merge --auto` may merge at once, before
 # CI ends. The repository setting "Allow auto-merge" must be on as well. A PR that updates any
 # dependency by a major version, whose update types cannot be read, whose base branch does not
-# require those checks, or that anyone but Dependabot pushed to or reopened, gets the label
+# require those checks, on which auto-merge cannot be turned on, or that anyone but Dependabot pushed to or reopened, gets the label
 # `needs-full-review`, loses an auto-merge that an earlier push turned on, and is left for the full
 # review of the user's rule 8 and the merge of rule 14. The workflow creates the label
 # (`pull-requests: write` covers that), so a repository needs no setup for it.
@@ -70,6 +70,7 @@ jobs:
           echo "safe=$safe" >> "$GITHUB_OUTPUT"
 
       - name: Enable auto-merge (squash)
+        id: merge
         if: steps.decide.outputs.safe == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -79,8 +80,8 @@ jobs:
         run: gh pr merge --auto --squash --match-head-commit "$HEAD_SHA" "$PR_URL"
 
       - name: Label for a full review
-        # Also when an earlier step failed: no answer means not safe.
-        if: always() && steps.decide.outputs.safe != 'true'
+        # Also when an earlier step failed: no answer, or auto-merge not turned on, means not safe.
+        if: always() && (steps.decide.outputs.safe != 'true' || steps.merge.outcome == 'failure')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
