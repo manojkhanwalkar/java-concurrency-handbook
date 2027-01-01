@@ -54,6 +54,7 @@ def decide(event, repo, workflow, marker, current, sh=command):
 
 
 def main(argv=None):
+    """Decide from the GitHub Actions environment and write the result; always exits 0."""
     ap = argparse.ArgumentParser()
     ap.add_argument("--workflow", required=True)
     ap.add_argument("--marker", required=True)

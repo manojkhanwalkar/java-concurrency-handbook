@@ -99,6 +99,7 @@ def select(files, root):
 
 
 def select_units(files, root):
+    """Apply the module's selection rules to the changed files; select() finishes the labs case."""
     found = examples(root)
     changed, common, run_common, labs = set(), set(), False, False
     for f in files:
@@ -177,6 +178,7 @@ def render(sel, fmt):
 
 
 def main(argv=None):
+    """Print the selection for the command line, and its reason on stderr."""
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", default="origin/main")
     ap.add_argument("--worktree", action="store_true")

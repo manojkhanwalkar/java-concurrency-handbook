@@ -6,7 +6,8 @@
 #   scripts/test-example.sh labs      the labs modules (the Maven profile "labs")
 #   scripts/test-example.sh 12 20     20 times in a row, stopping at the first failure
 #
-# Spotless and Checkstyle are skipped here (scripts/ci-local.sh runs them); Error Prone still runs.
+# Except for labs, Spotless and Checkstyle are skipped here (scripts/ci-local.sh runs them);
+# Error Prone still runs.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 usage='usage: test-example.sh <NN|common|labs> [times]'
