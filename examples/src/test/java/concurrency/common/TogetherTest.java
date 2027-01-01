@@ -93,8 +93,7 @@ class TogetherTest {
     CountDownLatch taskStarted = new CountDownLatch(1);
     AtomicBoolean ran = new AtomicBoolean();
     // Thread 0 never arrives. It is also the first to be interrupted, and holds the caller there
-    // for
-    // a moment, so that thread 1 would have time to run its task if the gate had been opened.
+    // for a moment, so that thread 1 would have time to run its task if the gate had been opened.
     ThreadFactory factory =
         holdingBack(
             0,

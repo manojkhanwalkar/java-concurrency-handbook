@@ -14,7 +14,7 @@ head=$(timeout 60 gh pr view "$pr" --json headRefOid -q .headRefOid)
 local_head=$(git -C "$wt" rev-parse HEAD)
 [[ $local_head == "$head" ]] ||
   { echo "$wt is at ${local_head:0:7}, not the PR head ${head:0:7}" >&2; exit 1; }
-changed=$(git -C "$wt" status --porcelain -- '*/src/test/java')
+changed=$(git -C "$wt" status --porcelain -- ':(glob)*/src/test/java/**')
 [[ -z $changed ]] || { echo "$wt has uncommitted test changes" >&2; exit 1; }
 timeout 60 gh pr view "$pr" --json additions,deletions,mergeStateStatus,headRefOid \
   -q '"changed lines: \(.additions + .deletions) (+\(.additions) -\(.deletions)); state: \(.mergeStateStatus); head: \(.headRefOid[0:7])"'

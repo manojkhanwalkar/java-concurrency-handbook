@@ -64,7 +64,8 @@ jobs:
           path: "*/target/surefire-reports/"
           retention-days: 7
 
-  # The one required status check: it passes only when every job above succeeded.
+  # The required status check for this workflow: it passes only when every job above succeeded.
+  # Dependency review and both CodeQL `Analyze (...)` checks are separate workflows: require them too.
   build:
     name: Build & test
     needs: [scripts, verify]

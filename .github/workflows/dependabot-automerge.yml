@@ -1,11 +1,13 @@
 # Auto-merge green Dependabot minor and patch groups. GitHub merges the PR only after the
-# repository's required status checks pass. Auto-merge is turned on only when the base branch reports
-# `Build & test` as required (branch protection or a ruleset): without that, `gh pr merge --auto` may
-# merge at once, before CI ends. The repository setting "Allow auto-merge" must be on as well. A PR
-# that updates any dependency by a major version, whose update types cannot be read, whose base branch
-# does not require the check, or that anyone but Dependabot pushed to or reopened, gets the label `needs-full-review`, loses an auto-merge
-# that an earlier push turned on, and is left for the full review of the user's rule 8 and the merge
-# of rule 14. The workflow creates the label
+# repository's required status checks pass, so auto-merge is turned on only when the base branch
+# reports all four of `Build & test`, `Dependency review`, `Analyze (actions)` and
+# `Analyze (java-kotlin)` as required (branch protection, rulesets or both). A check that is not
+# required holds nothing back, and with none required `gh pr merge --auto` may merge at once, before
+# CI ends. The repository setting "Allow auto-merge" must be on as well. A PR that updates any
+# dependency by a major version, whose update types cannot be read, whose base branch does not
+# require those checks, or that anyone but Dependabot pushed to or reopened, gets the label
+# `needs-full-review`, loses an auto-merge that an earlier push turned on, and is left for the full
+# review of the user's rule 8 and the merge of rule 14. The workflow creates the label
 # (`pull-requests: write` covers that), so a repository needs no setup for it.
 #
 # Safety: this runs on pull_request (the documented Dependabot auto-merge pattern; a
@@ -51,16 +53,19 @@ jobs:
           safe=false
           if [ "$ACTOR" = 'dependabot[bot]' ] && [ -n "$UPDATES" ] &&
               jq -e 'length > 0 and all(.[]; .updateType == "version-update:semver-minor" or .updateType == "version-update:semver-patch")' <<<"$UPDATES" >/dev/null; then
-            # Classic branch protection, then rulesets. A read that fails counts as not required.
+            # Classic branch protection and rulesets apply together. A read that fails adds nothing.
             classic=$(gh api "repos/$GH_REPO/branches/$BASE" --jq '.protection.required_status_checks |
-              .enforcement_level != "off" and any(.contexts[]?; . == "Build & test")') || classic=false
-            rules=$(gh api "repos/$GH_REPO/rules/branches/$BASE" --jq 'any(.[]; .type == "required_status_checks" and
-              any(.parameters.required_status_checks[]; .context == "Build & test"))') || rules=false
-            if [ "$classic" = true ] || [ "$rules" = true ]; then
-              safe=true
-            else
-              echo "::warning::$BASE does not require 'Build & test': auto-merge stays off"
-            fi
+              select(.enforcement_level != "off") | .contexts[]?') || classic=''
+            rules=$(gh api "repos/$GH_REPO/rules/branches/$BASE" --jq '.[] |
+              select(.type == "required_status_checks") | .parameters.required_status_checks[].context') || rules=''
+            required=$(printf '%s\n%s\n' "$classic" "$rules")
+            safe=true
+            for check in 'Build & test' 'Dependency review' 'Analyze (actions)' 'Analyze (java-kotlin)'; do
+              if ! grep -qxF "$check" <<<"$required"; then
+                safe=false
+                echo "::warning::$BASE does not require '$check': auto-merge stays off"
+              fi
+            done
           fi
           echo "safe=$safe" >> "$GITHUB_OUTPUT"
 

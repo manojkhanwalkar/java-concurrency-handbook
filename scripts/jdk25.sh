@@ -3,7 +3,7 @@
 # else takes one from $HOME/.jdks, else stops the script that sourced it.
 
 is_jdk25() {
-  [[ -x $1/bin/javac && -x $1/bin/java ]] &&
+  [[ -n $1 && -x $1/bin/javac && -x $1/bin/java ]] &&
     "$1/bin/java" -version 2>&1 | grep -qE 'version "25([."+-]|$)'
 }
 

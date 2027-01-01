@@ -40,6 +40,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: >
-          gh release create "$TAG" examples/target/examples-*.jar preview/target/preview-*.jar
-          handbook-guides.zip --title "$TAG" --generate-notes
+        run: |
+          set -euo pipefail
+          # A hyphen marks a release candidate and the like: publish it as a prerelease.
+          flags=()
+          [[ $TAG != *-* ]] || flags+=(--prerelease)
+          gh release create "$TAG" examples/target/examples-*.jar preview/target/preview-*.jar \
+            handbook-guides.zip --title "$TAG" --generate-notes "${flags[@]}"
